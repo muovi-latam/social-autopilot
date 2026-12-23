@@ -51,6 +51,11 @@ const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
   /** When the weekly planner runs (cron, in PLAN_TIMEZONE); it plans next week. Thursday 09:00. */
   WEEKLY_PLAN_CRON: z.string().default('0 9 * * 4'),
+  /**
+   * How often the worker drafts newly approved topics (cron, in PLAN_TIMEZONE). Every minute by
+   * default; a topic is tried once, then only when a person asks again.
+   */
+  DRAFT_SWEEP_CRON: z.string().default('* * * * *'),
   /** Time zone of WEEKLY_PLAN_CRON and of the sources schedule. Weeks still start Monday 00:00 UTC. */
   PLAN_TIMEZONE: timeZone.default('UTC'),
   /** Which model serves each step (see models.example.yaml). Relative to the repository root. */

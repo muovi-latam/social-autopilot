@@ -31,14 +31,18 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\
 const wholeTermRegExp = (term: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(term.trim())}(?![\\p{L}\\p{N}])`, 'giu');
 
-const EMAIL = /[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}/giu;
+// The quantifiers are bounded and EMAIL starts only at the beginning of a run: unbounded,
+// both patterns retried a scan to the end of the text from every position, which made long
+// text without spaces quadratic (about 10 s at 63,000 characters).
+const EMAIL =
+  /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}[\p{L}]{2,24}/giu;
 const URL_WITH_SCHEME = /\b(?:https?:\/\/|www\.)[^\s<>"')]+/giu;
 const COMMON_TLDS = 'com|net|org|io|co|app|dev|info|biz|me|ar|br|cl|mx|uy|es|uk|au|us|ca|de|fr|it';
 const BARE_DOMAIN = new RegExp(
   `(?<![\\p{L}\\p{N}@.-])(?:[\\p{L}\\p{N}-]+\\.)+(?:${COMMON_TLDS})(?![\\p{L}\\p{N}-])(?:/[^\\s<>"')]*)?`,
   'giu',
 );
-const PHONE_CANDIDATE = /\+?\(?\d[\d\s().-]{5,}\d/g;
+const PHONE_CANDIDATE = /\+?\(?\d[\d\s().-]{5,30}\d/g;
 const YEAR_RANGE = /^(19|20)\d{2}\s*[-–]\s*(19|20)\d{2}$/;
 
 const hostOf = (value: string): string => {

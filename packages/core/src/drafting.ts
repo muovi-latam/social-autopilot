@@ -1,0 +1,162 @@
+import { z } from 'zod';
+import { platformSchema } from './domain.js';
+
+/**
+ * What the drafter writes and stores (docs/design.md §1 step 4, issue #8): the parts of a
+ * post's content beyond its text, the deterministic checks run on every version, how a version
+ * was generated, and the draft runs. Plain data, no I/O; records.ts builds on it.
+ */
+
+const uuid = z.string().uuid();
+const timestamp = z.string().datetime({ offset: true });
+
+// --- Content ---------------------------------------------------------------------
+
+/** One carousel slide: a short headline and the line or two under it. */
+export const slideSchema = z.object({
+  headline: z.string(),
+  body: z.string().default(''),
+});
+export type Slide = z.infer<typeof slideSchema>;
+
+/**
+ * Where a media slot's picture or clip will come from. Nothing is rendered or generated while
+ * drafting (issues #9 and #34): only the plan is stored.
+ * - `library`: a photo or clip from the brand's own uploads, found by `query`.
+ * - `generate`: an AI image or clip from `prompt`; the post then needs the AI disclosure.
+ * - `none`: the slot is text only (the template's colours and type).
+ */
+export const mediaSourceSchema = z.enum(['library', 'generate', 'none']);
+export type MediaSource = z.infer<typeof mediaSourceSchema>;
+
+export const mediaSlotPlanSchema = z.object({
+  /** Which slot of the template: `image`, `slide-1`, `cover`… */
+  slot: z.string().min(1),
+  source: mediaSourceSchema,
+  query: z.string().nullable().default(null),
+  prompt: z.string().nullable().default(null),
+  /** Alt text for the finished picture; null only for a text-only slot. */
+  alt: z.string().nullable().default(null),
+});
+export type MediaSlotPlan = z.infer<typeof mediaSlotPlanSchema>;
+
+export const mediaPlanSchema = z.object({
+  /** A layout from the brand kit's `templates/`, by id; null for a text-only post. */
+  templateId: z.string().nullable(),
+  slots: z.array(mediaSlotPlanSchema).default([]),
+});
+export type MediaPlan = z.infer<typeof mediaPlanSchema>;
+
+// --- Checks ----------------------------------------------------------------------
+
+/**
+ * The deterministic checks run right after drafting (the cheap part of issue #10):
+ * - `length`, `hashtags`, `mentions`, `slides`: platform limits from skills/_lib/platforms.json
+ *   and the template's slide range;
+ * - `template`: the template does not exist, has another format or no size for the platform;
+ * - `slide_text`: a slide headline or body longer than the carousel guidance;
+ * - `brand_rule`, `missing_disclosure`: the brand's rules.yaml (core `checkRules`);
+ * - `placeholder`: a `{{...}}` left unresolved;
+ * - `check_figure`: a number, price, percentage or date not found in the cited signals;
+ * - `check_quote`: a quotation not found in the cited signals.
+ */
+export const draftCheckCodeSchema = z.enum([
+  'length',
+  'hashtags',
+  'mentions',
+  'slides',
+  'template',
+  'slide_text',
+  'brand_rule',
+  'missing_disclosure',
+  'placeholder',
+  'check_figure',
+  'check_quote',
+]);
+export type DraftCheckCode = z.infer<typeof draftCheckCodeSchema>;
+
+export const draftCheckSchema = z.object({
+  code: draftCheckCodeSchema,
+  /** `error`: must be fixed before posting. `warning`: a person decides. */
+  severity: z.enum(['error', 'warning']),
+  /** Which part of the post: `text`, `title`, `post 2`, `slide 3 headline`, `media`… */
+  where: z.string(),
+  message: z.string(),
+  match: z.string().optional(),
+  /**
+   * A verified platform limit or the template's limit is broken. The drafter asks the model
+   * once more with the problems; a second miss is kept and flagged, never trimmed.
+   */
+  hardLimit: z.boolean().default(false),
+});
+export type DraftCheck = z.infer<typeof draftCheckSchema>;
+
+// --- Generation ------------------------------------------------------------------
+
+export const draftAttemptSchema = z.object({
+  at: timestamp,
+  /** Null when the attempt produced a usable draft. */
+  error: z.string().nullable(),
+  /** Hard-limit problems found in this attempt's draft. */
+  hardLimitViolations: z.number().int().nonnegative().default(0),
+});
+export type DraftAttempt = z.infer<typeof draftAttemptSchema>;
+
+/** How a version was produced by the drafter (absent for a version written by a person). */
+export const draftGenerationSchema = z.object({
+  promptVersion: z.string(),
+  /** `provider/model`. */
+  model: z.string().nullable(),
+  draftRunId: uuid.nullable(),
+  attempts: z.array(draftAttemptSchema),
+  /** The first draft broke a hard limit and the model was asked once more. */
+  retried: z.boolean(),
+  /** Who asked for a redraft, when this version is one. */
+  requestedBy: z.string().nullable().default(null),
+});
+export type DraftGeneration = z.infer<typeof draftGenerationSchema>;
+
+// --- Draft runs ------------------------------------------------------------------
+
+/**
+ * - `running`: the drafter is working on it.
+ * - `succeeded`: every platform asked for got its draft.
+ * - `partial`: some platforms got a draft, others failed or were refused.
+ * - `refused`: the budget refused the call (AI off, step off, over the cap); nothing stored.
+ * - `failed`: no draft could be stored.
+ */
+export const draftRunStatusSchema = z.enum([
+  'running',
+  'succeeded',
+  'partial',
+  'failed',
+  'refused',
+]);
+export type DraftRunStatus = z.infer<typeof draftRunStatusSchema>;
+
+export const draftRunPlatformSchema = z.object({
+  platform: platformSchema,
+  status: z.enum(['drafted', 'failed', 'refused', 'skipped']),
+  postId: uuid.nullable(),
+  reason: z.string().nullable(),
+});
+export type DraftRunPlatform = z.infer<typeof draftRunPlatformSchema>;
+
+export const draftRunSchema = z.object({
+  id: uuid,
+  brandId: uuid,
+  topicId: uuid,
+  /** Set for a redraft: the post that got a new version. */
+  postId: uuid.nullable(),
+  kind: z.enum(['draft', 'redraft']),
+  trigger: z.enum(['schedule', 'api']),
+  status: draftRunStatusSchema,
+  promptVersion: z.string(),
+  model: z.string().nullable(),
+  /** Why the run was refused or failed, or what went wrong on some platforms. */
+  reason: z.string().nullable(),
+  platforms: z.array(draftRunPlatformSchema),
+  startedAt: timestamp,
+  finishedAt: timestamp.nullable(),
+});
+export type DraftRun = z.infer<typeof draftRunSchema>;

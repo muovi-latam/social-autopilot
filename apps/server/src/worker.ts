@@ -2,6 +2,7 @@ import { PgBoss } from 'pg-boss';
 import { loadConfig } from './config.js';
 import { createDatabase } from './db/database.js';
 import { COLLECT_SOURCES_QUEUE, runCollectSources } from './jobs/collectSources.js';
+import { DRAFT_APPROVED_QUEUE, runDraftApproved } from './jobs/draftApproved.js';
 import { WEEKLY_PLAN_QUEUE, runWeeklyPlan } from './jobs/weeklyPlan.js';
 import { createRuntime } from './runtime.js';
 
@@ -26,9 +27,16 @@ await boss.work(WEEKLY_PLAN_QUEUE, async () => {
   await runWeeklyPlan(runtime);
 });
 
+await boss.createQueue(DRAFT_APPROVED_QUEUE);
+await boss.schedule(DRAFT_APPROVED_QUEUE, config.DRAFT_SWEEP_CRON, null, { tz });
+await boss.work(DRAFT_APPROVED_QUEUE, async () => {
+  await runDraftApproved(runtime);
+});
+
 console.log(
   `worker started (${tz}): ${COLLECT_SOURCES_QUEUE} at "${runtime.sources.cron}", ` +
-    `${WEEKLY_PLAN_QUEUE} at "${config.WEEKLY_PLAN_CRON}"`,
+    `${WEEKLY_PLAN_QUEUE} at "${config.WEEKLY_PLAN_CRON}", ` +
+    `${DRAFT_APPROVED_QUEUE} at "${config.DRAFT_SWEEP_CRON}"`,
 );
 
 const shutdown = async () => {

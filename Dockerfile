@@ -26,6 +26,8 @@ COPY --from=build /app/packages/sources/dist packages/sources/dist
 COPY --from=build /app/packages/llm/dist packages/llm/dist
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY apps/server/prompts apps/server/prompts
+# Platform limits: the drafter reads the same file as the skills' linter.
+COPY skills/_lib/platforms.json skills/_lib/platforms.json
 WORKDIR /app/apps/server
 USER node
 EXPOSE 3000

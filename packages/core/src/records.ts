@@ -7,6 +7,12 @@ import {
   publishModeSchema,
   topicStatusSchema,
 } from './domain.js';
+import {
+  draftCheckSchema,
+  draftGenerationSchema,
+  mediaPlanSchema,
+  slideSchema,
+} from './drafting.js';
 import { isWeekStart } from './week.js';
 
 /**
@@ -105,10 +111,24 @@ export const mediaRefSchema = z.object({
 });
 export type MediaRef = z.infer<typeof mediaRefSchema>;
 
-/** What a version says on its post's platform. */
+/**
+ * What a version says on its post's platform. `text` is the whole text as posted (hashtags
+ * included; an X thread's posts separated by a line holding only `---`); the optional parts
+ * repeat its structure for the people reviewing it and for rendering.
+ */
 export const postContentSchema = z.object({
   text: z.string(),
+  /** Rendered files; empty until rendering exists (issue #9). */
   media: z.array(mediaRefSchema).default([]),
+  /** YouTube: the video title. */
+  title: z.string().optional(),
+  /** X: the posts of a thread, in order. */
+  thread: z.array(z.string()).optional(),
+  /** Carousels: the copy of each slide. */
+  slides: z.array(slideSchema).optional(),
+  hashtags: z.array(z.string()).optional(),
+  /** The template and where each picture will come from; nothing is rendered yet. */
+  mediaPlan: mediaPlanSchema.optional(),
 });
 export type PostContent = z.infer<typeof postContentSchema>;
 
@@ -133,6 +153,10 @@ export const postVersionSchema = z.object({
   createdBy: z.string(),
   /** The plain-language instruction that produced this version ("make the hook shorter"). */
   instruction: z.string().nullable(),
+  /** The deterministic checks run when the version was written. */
+  checks: z.array(draftCheckSchema).default([]),
+  /** How the drafter produced it; null for a version written by a person. */
+  generation: draftGenerationSchema.nullable().default(null),
   createdAt: timestamp,
 });
 export type PostVersion = z.infer<typeof postVersionSchema>;
@@ -164,6 +188,8 @@ const versionFields = {
   templateId: z.string().trim().min(1).nullish(),
   createdBy: actor,
   instruction: z.string().trim().min(1).nullish(),
+  checks: z.array(draftCheckSchema).default([]),
+  generation: draftGenerationSchema.nullish(),
 };
 
 export const createPostSchema = z.object({

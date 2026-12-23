@@ -1,4 +1,5 @@
 import type { Kysely } from 'kysely';
+import type { DraftRun, PostDetail } from '@social-autopilot/core';
 import { addDays, weekStartOf } from '@social-autopilot/core';
 import type { LoadedBrand } from './brand.js';
 import { bootstrapBrand } from './brand.js';
@@ -8,6 +9,10 @@ import type { Database } from './db/types.js';
 import { createStoreBudget } from './llm/budget.js';
 import type { StepModelSet } from './llm/models.js';
 import { loadStepModels, textModel } from './llm/models.js';
+import type { DraftTopicRequest, DrafterDeps, RedraftRequest } from './drafts/drafter.js';
+import { draftApprovedTopics, draftTopic, redraftPost } from './drafts/drafter.js';
+import type { PlatformLimits } from './drafts/platformLimits.js';
+import { PLATFORMS_FILE, loadPlatformLimits } from './drafts/platformLimits.js';
 import type { PlanRequest, PlanResult } from './planner/planner.js';
 import { runPlanner } from './planner/planner.js';
 import type { SourceRunSummary } from './sources/collect.js';
@@ -33,6 +38,12 @@ export interface Runtime {
   collect(now?: Date): Promise<SourceRunSummary[]>;
   /** The Monday of next week, the week the scheduled planner plans. */
   nextWeekStart(now?: Date): string;
+  /** Drafts the platforms of an approved topic that have no post yet. */
+  draft(request: DraftTopicRequest): Promise<DraftRun>;
+  /** A new version of a post from a person's instruction. */
+  redraft(request: RedraftRequest): Promise<{ run: DraftRun; post: PostDetail | null }>;
+  /** The worker's sweep: drafts approved topics of this week on that were never tried. */
+  draftApproved(now?: Date): Promise<DraftRun[]>;
 }
 
 export interface RuntimeOptions {
@@ -41,6 +52,8 @@ export interface RuntimeOptions {
   warn?: (message: string) => void;
   /** Injected in tests so no source touches the network. */
   fetch?: typeof fetch;
+  /** The platform limits file; skills/_lib/platforms.json by default. */
+  platformsFile?: string;
 }
 
 export async function createRuntime(
@@ -58,6 +71,26 @@ export async function createRuntime(
   const models = await loadStepModels(config, { budget, env, warn });
   const sources = await loadSourcesSetup(config, warn);
   const brandSources = sources.brands[brand.brand.slug] ?? [];
+  // Read once at start; a broken file fails only drafting, with the problem as the reason.
+  let limits: PlatformLimits | null = null;
+  let limitsProblem = '';
+  try {
+    limits = await loadPlatformLimits(options.platformsFile ?? PLATFORMS_FILE);
+  } catch (error) {
+    limitsProblem = error instanceof Error ? error.message : String(error);
+    warn(`drafting unavailable: ${limitsProblem}`);
+  }
+  const drafter: DrafterDeps = {
+    db,
+    brand: { id: brand.brand.id, name: brand.brand.name },
+    kit: brand.kit,
+    limits: () => {
+      if (!limits) throw new Error(limitsProblem);
+      return limits;
+    },
+    model: () => textModel(models, 'draft'),
+    log,
+  };
   for (const slug of Object.keys(sources.brands)) {
     if (slug !== brand.brand.slug) {
       warn(
@@ -101,5 +134,8 @@ export async function createRuntime(
         log,
       }),
     nextWeekStart: (now = new Date()) => addDays(weekStartOf(now), 7),
+    draft: (request) => draftTopic(drafter, request),
+    redraft: (request) => redraftPost(drafter, request),
+    draftApproved: (now = new Date()) => draftApprovedTopics(drafter, weekStartOf(now)),
   };
 }

@@ -4,6 +4,11 @@ import { z, ZodError } from 'zod';
 import type {
   BrandInfo,
   BudgetStatus,
+  DraftRun,
+  DraftsResponse,
+  PostDetail,
+  RedraftBody,
+  RedraftResponse,
   NewNoteInput,
   PlanRun,
   PostListResponse,
@@ -41,6 +46,12 @@ export interface AppDeps {
   createNote(brandId: string, input: NewNoteInput): Promise<TeamNoteRecord>;
   listNotes(brandId: string): Promise<TeamNoteRecord[]>;
   runSources(brandId: string): Promise<SourceRunSummary[]>;
+  /** The week's approved topics with their platform drafts. */
+  listDrafts(brandId: string, weekStart: string): Promise<DraftsResponse>;
+  /** A post with its versions, their checks and approvals, or null. */
+  getPost(postId: string): Promise<PostDetail | null>;
+  draftTopic(topicId: string): Promise<DraftRun>;
+  redraftPost(postId: string, body: RedraftBody): Promise<RedraftResponse>;
 }
 
 const STATUS: Record<StoreError['code'], number> = {
@@ -96,7 +107,32 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
     return deps.brand;
   });
 
-  app.get('/posts', async (): Promise<PostListResponse> => ({ posts: await deps.listPosts() }));
+  /**
+   * Without `weekStart`: every post, newest first (the calendar). With `weekStart`: the week's
+   * approved topics, each with its platform drafts, their versions and checks, and the latest
+   * draft run.
+   */
+  app.get('/posts', async (request): Promise<PostListResponse | DraftsResponse> => {
+    const query = weekQuerySchema.parse(request.query ?? {});
+    if (query.weekStart) return deps.listDrafts(brandIdOf(request.query), query.weekStart);
+    return { posts: await deps.listPosts() };
+  });
+
+  app.get('/posts/:id', async (request) => {
+    const { id } = idParamsSchema.parse(request.params);
+    const post = await deps.getPost(id);
+    if (!post) throw new StoreError('not_found', `post ${id} not found`);
+    return post;
+  });
+
+  /**
+   * A new version from a person's instruction. 200 with the run whatever its outcome: a budget
+   * refusal (`refused`) or a failure carries its reason and `post` is null.
+   */
+  app.post('/posts/:id/redraft', async (request) => {
+    const { id } = idParamsSchema.parse(request.params);
+    return deps.redraftPost(id, (request.body ?? {}) as RedraftBody);
+  });
 
   app.get('/budget', async (request, reply) => {
     const query = brandQuerySchema.safeParse(request.query ?? {});
@@ -122,6 +158,15 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
   app.patch('/topics/:id', async (request) => {
     const { id } = idParamsSchema.parse(request.params);
     return deps.updateTopic(id, (request.body ?? {}) as UpdateTopicInput);
+  });
+
+  /**
+   * Drafts the topic's platforms that have no post yet, now. 200 with the run whatever its
+   * outcome; 409 when the topic is not approved, is being drafted, or has every draft.
+   */
+  app.post('/topics/:id/draft', async (request) => {
+    const { id } = idParamsSchema.parse(request.params);
+    return { run: await deps.draftTopic(id) };
   });
 
   // --- Planner -----------------------------------------------------------------

@@ -8,7 +8,7 @@ import type {
   Signal,
   Topic,
 } from '@social-autopilot/core';
-import { postContentSchema } from '@social-autopilot/core';
+import { draftCheckSchema, draftGenerationSchema, postContentSchema } from '@social-autopilot/core';
 import type {
   ApprovalsTable,
   CostEntriesTable,
@@ -75,6 +75,8 @@ export const toVersion = (row: Selectable<PostVersionsTable>): PostVersion => ({
   templateId: row.template_id,
   createdBy: row.created_by,
   instruction: row.instruction,
+  checks: draftCheckSchema.array().parse(row.checks ?? []),
+  generation: row.generation ? draftGenerationSchema.parse(row.generation) : null,
   createdAt: iso(row.created_at),
 });
 

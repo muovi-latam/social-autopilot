@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { BudgetStatus, PlanRun, PostSummary, Topic } from '@social-autopilot/core';
-import { budgetStatusSchema, postListResponseSchema } from '@social-autopilot/core';
+import type { BudgetStatus, DraftRun, PlanRun, PostSummary, Topic } from '@social-autopilot/core';
+import {
+  budgetStatusSchema,
+  draftsResponseSchema,
+  postListResponseSchema,
+} from '@social-autopilot/core';
 import type { AppDeps } from '../app.js';
 import { buildApp } from '../app.js';
 import { StoreError } from '../store/errors.js';
@@ -44,6 +48,10 @@ const deps = (overrides: Partial<AppDeps> = {}): AppDeps => ({
   createNote: unused,
   listNotes: unused,
   runSources: unused,
+  listDrafts: unused,
+  getPost: unused,
+  draftTopic: unused,
+  redraftPost: unused,
   ...overrides,
 });
 
@@ -217,5 +225,92 @@ describe('topics and planner API', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual(updated);
+  });
+});
+
+describe('drafts API', () => {
+  const brand = { id: post.brandId, slug: 'example', name: 'Acme Plumbing', audiences: [] };
+  const refusedDraft: DraftRun = {
+    id: '00000000-0000-4000-8000-000000000005',
+    brandId: post.brandId,
+    topicId,
+    postId: null,
+    kind: 'draft',
+    trigger: 'api',
+    status: 'refused',
+    promptVersion: 'draft.v1',
+    model: 'anthropic/claude-haiku-5-5',
+    reason: 'step_disabled: the draft step is off',
+    platforms: [{ platform: 'instagram', status: 'refused', postId: null, reason: 'step off' }],
+    startedAt: '2026-01-08T09:00:00.000Z',
+    finishedAt: '2026-01-08T09:00:01.000Z',
+  };
+
+  it('GET /posts?weekStart= returns the week of drafts; without it, the calendar list', async () => {
+    let asked: string[] = [];
+    const app = buildApp(
+      deps({
+        brand,
+        listDrafts: async (brandId, weekStart) => {
+          asked = [brandId, weekStart];
+          return { weekStart, topics: [], signals: [] };
+        },
+      }),
+    );
+    const week = await app.inject({ method: 'GET', url: '/posts?weekStart=2026-01-12' });
+    expect(draftsResponseSchema.parse(week.json())).toEqual({
+      weekStart: '2026-01-12',
+      topics: [],
+      signals: [],
+    });
+    expect(asked).toEqual([post.brandId, '2026-01-12']);
+    expect(
+      (await app.inject({ method: 'GET', url: '/posts?weekStart=2026-01-13' })).statusCode,
+    ).toBe(400);
+    expect(
+      postListResponseSchema.parse((await app.inject({ method: 'GET', url: '/posts' })).json()),
+    ).toEqual({ posts: [post] });
+  });
+
+  it('POST /topics/:id/draft returns a refused run as 200 and maps conflicts to 409', async () => {
+    const app = buildApp(deps({ draftTopic: async () => refusedDraft }));
+    const refused = await app.inject({ method: 'POST', url: `/topics/${topicId}/draft` });
+    expect(refused.statusCode).toBe(200);
+    expect(refused.json()).toEqual({ run: refusedDraft });
+
+    const busy = buildApp(
+      deps({
+        draftTopic: async () => {
+          throw new StoreError('not_approved', `topic ${topicId} is proposed`);
+        },
+      }),
+    );
+    expect(
+      (await busy.inject({ method: 'POST', url: `/topics/${topicId}/draft` })).statusCode,
+    ).toBe(409);
+    expect((await app.inject({ method: 'POST', url: '/topics/not-a-uuid/draft' })).statusCode).toBe(
+      400,
+    );
+  });
+
+  it('POST /posts/:id/redraft passes the body through; GET /posts/:id is 404 when missing', async () => {
+    let body: unknown = null;
+    const app = buildApp(
+      deps({
+        redraftPost: async (_id, b) => {
+          body = b;
+          return { run: { ...refusedDraft, kind: 'redraft', postId: post.id }, post: null };
+        },
+        getPost: async () => null,
+      }),
+    );
+    const response = await app.inject({
+      method: 'POST',
+      url: `/posts/${post.id}/redraft`,
+      payload: { instruction: 'Shorter', requestedBy: 'ana' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(body).toEqual({ instruction: 'Shorter', requestedBy: 'ana' });
+    expect((await app.inject({ method: 'GET', url: `/posts/${post.id}` })).statusCode).toBe(404);
   });
 });

@@ -1,6 +1,7 @@
 import type { ColumnType, Generated } from 'kysely';
 import type {
   ApprovalDecision,
+  DraftRunStatus,
   PlanRunStatus,
   Platform,
   PostFormat,
@@ -80,6 +81,8 @@ export interface PostVersionsTable {
   template_id: string | null;
   created_by: string;
   instruction: string | null;
+  checks: ColumnType<unknown, string | undefined, string>;
+  generation: ColumnType<unknown, string | null | undefined, string | null>;
   created_at: CreatedAt;
 }
 
@@ -169,6 +172,22 @@ export interface TeamNotesTable {
   created_at: CreatedAt;
 }
 
+export interface DraftRunsTable {
+  id: Generated<string>;
+  brand_id: string;
+  topic_id: string;
+  post_id: string | null;
+  kind: 'draft' | 'redraft';
+  trigger: 'schedule' | 'api';
+  status: Generated<DraftRunStatus>;
+  prompt_version: string;
+  model: string | null;
+  reason: string | null;
+  platforms: ColumnType<unknown, string | undefined, string>;
+  started_at: CreatedAt;
+  finished_at: Timestamp | null;
+}
+
 export interface Database {
   brands: BrandsTable;
   signals: SignalsTable;
@@ -182,4 +201,5 @@ export interface Database {
   plan_runs: PlanRunsTable;
   source_runs: SourceRunsTable;
   team_notes: TeamNotesTable;
+  draft_runs: DraftRunsTable;
 }

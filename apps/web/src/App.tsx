@@ -3,11 +3,17 @@ import type { BrandInfo, BudgetStatus } from '@social-autopilot/core';
 import { fetchBrand, fetchBudget } from './api';
 import { BudgetBadge } from './BudgetBadge';
 import { CalendarPage } from './CalendarPage';
+import { DraftsPage } from './DraftsPage';
 import { TopicsPage } from './TopicsPage';
 
-type Page = 'topics' | 'calendar';
+type Page = 'topics' | 'drafts' | 'calendar';
 
-const pageFromHash = (): Page => (window.location.hash === '#/calendar' ? 'calendar' : 'topics');
+const pageFromHash = (): Page =>
+  window.location.hash === '#/calendar'
+    ? 'calendar'
+    : window.location.hash === '#/drafts'
+      ? 'drafts'
+      : 'topics';
 
 /** Header (brand, budget, navigation) and the current page. */
 export function App() {
@@ -60,11 +66,14 @@ export function App() {
           </div>
           <nav aria-label="Main" className="flex gap-4">
             {link('topics', 'Topics')}
+            {link('drafts', 'Drafts')}
             {link('calendar', 'Calendar')}
           </nav>
         </div>
       </header>
-      {page === 'topics' ? <TopicsPage brand={brand} onSpend={refreshBudget} /> : <CalendarPage />}
+      {page === 'topics' && <TopicsPage brand={brand} onSpend={refreshBudget} />}
+      {page === 'drafts' && <DraftsPage onSpend={refreshBudget} />}
+      {page === 'calendar' && <CalendarPage />}
     </>
   );
 }

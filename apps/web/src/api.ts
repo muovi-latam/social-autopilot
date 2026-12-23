@@ -1,6 +1,10 @@
 import type {
   BrandInfo,
   BudgetStatus,
+  DraftRun,
+  DraftsResponse,
+  RedraftBody,
+  RedraftResponse,
   PlanRun,
   PostSummary,
   Topic,
@@ -11,6 +15,9 @@ import type {
 import {
   brandInfoSchema,
   budgetStatusSchema,
+  draftRunResponseSchema,
+  draftsResponseSchema,
+  redraftResponseSchema,
   planRunSchema,
   postListResponseSchema,
   topicSchema,
@@ -80,4 +87,21 @@ export async function decideTopic(topicId: string, body: TopicDecisionBody): Pro
 
 export async function updateTopic(topicId: string, patch: UpdateTopicInput): Promise<Topic> {
   return topicSchema.parse(await request(`/topics/${topicId}`, json('PATCH', patch)));
+}
+
+export async function fetchDrafts(
+  weekStart: string,
+  signal?: AbortSignal,
+): Promise<DraftsResponse> {
+  const query = new URLSearchParams({ weekStart });
+  return draftsResponseSchema.parse(await request(`/posts?${query}`, { signal }));
+}
+
+export async function draftTopic(topicId: string): Promise<DraftRun> {
+  return draftRunResponseSchema.parse(await request(`/topics/${topicId}/draft`, { method: 'POST' }))
+    .run;
+}
+
+export async function redraftPost(postId: string, body: RedraftBody): Promise<RedraftResponse> {
+  return redraftResponseSchema.parse(await request(`/posts/${postId}/redraft`, json('POST', body)));
 }

@@ -4,6 +4,7 @@ import type { BrandInfo, Platform } from '@social-autopilot/core';
 import {
   addDays,
   plannedTopicPayloadSchema,
+  redraftBodySchema,
   topicDecisionBodySchema,
   updateTopicSchema,
 } from '@social-autopilot/core';
@@ -20,8 +21,11 @@ import {
   decideTopic,
   editProposedTopic,
   getSignals,
+  getPost,
   getTopic,
+  latestDraftRuns,
   listNotes,
+  listPostsForTopics,
   listPlanRuns,
   listTopics,
   notFound,
@@ -29,7 +33,10 @@ import {
 
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
-type RuntimeView = Pick<Runtime, 'brand' | 'plan' | 'collect' | 'nextWeekStart'>;
+type RuntimeView = Pick<
+  Runtime,
+  'brand' | 'plan' | 'collect' | 'nextWeekStart' | 'draft' | 'redraft'
+>;
 
 export function createRepository(
   db: Kysely<Database>,
@@ -174,6 +181,44 @@ export function createRepository(
     async runSources(brandId) {
       requireLoadedBrand(brandId);
       return runtime.collect();
+    },
+    async listDrafts(brandId, weekStart) {
+      const topics = (await listTopics(db, brandId, weekStart)).filter(
+        (t) => t.status === 'approved' || t.status === 'drafted',
+      );
+      const ids = topics.map((t) => t.id);
+      const [posts, runs, signals] = await Promise.all([
+        listPostsForTopics(db, ids),
+        latestDraftRuns(db, ids),
+        getSignals(
+          db,
+          brandId,
+          topics.flatMap((t) => t.signalIds),
+        ),
+      ]);
+      return {
+        weekStart,
+        topics: topics.map((topic) => ({
+          topic,
+          posts: posts.filter((p) => p.topicId === topic.id),
+          latestRun: runs.get(topic.id) ?? null,
+        })),
+        signals: signals.map((s) => ({
+          id: s.id,
+          source: s.source,
+          summary: s.summary,
+          sourceUrl: s.sourceUrl,
+          observedAt: s.observedAt,
+        })),
+      };
+    },
+    getPost: (postId) => getPost(db, postId),
+    async draftTopic(topicId) {
+      return runtime.draft({ topicId, trigger: 'api' });
+    },
+    async redraftPost(postId, body) {
+      const data = redraftBodySchema.parse(body);
+      return runtime.redraft({ postId, ...data });
     },
   };
 }

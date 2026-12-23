@@ -113,3 +113,27 @@ describe('checkRules', () => {
     ).toThrow(/invalid regular expression/);
   });
 });
+
+describe('checkRules on long text', () => {
+  // The contact-data patterns used to rescan to the end of the text from every position, so
+  // text with no spaces took about 10 s at 63,000 characters. The bound is generous; the
+  // linear version takes a few milliseconds.
+  it.each([
+    ['letters with no spaces', 'a'.repeat(63_000)],
+    ['spaced digits', '1 '.repeat(30_000)],
+    ['dotted letters', 'x.'.repeat(30_000)],
+  ])('stays fast on %s', (_name, text) => {
+    const started = performance.now();
+    checkRules(text, rules);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it('still finds an e-mail and a phone number in ordinary text', () => {
+    const findings = checkRules('Escribí a ana@example.com o llamá al +54 11 4444 5555.', {
+      contact_data: { phone: 'forbid', email: 'forbid', url: 'allow' },
+    });
+    expect(findings.map((f) => f.rule).sort()).toEqual(
+      expect.arrayContaining([expect.stringMatching(/email/), expect.stringMatching(/phone/)]),
+    );
+  });
+});

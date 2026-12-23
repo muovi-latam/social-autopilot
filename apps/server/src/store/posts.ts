@@ -58,6 +58,8 @@ async function insertVersion(
     templateId?: string | null;
     createdBy: string;
     instruction?: string | null;
+    checks?: PostVersion['checks'];
+    generation?: PostVersion['generation'] | undefined;
   },
 ) {
   return trx
@@ -69,6 +71,8 @@ async function insertVersion(
       template_id: data.templateId ?? null,
       created_by: data.createdBy,
       instruction: data.instruction ?? null,
+      checks: JSON.stringify(data.checks ?? []),
+      generation: data.generation ? JSON.stringify(data.generation) : null,
     })
     .returningAll()
     .executeTakeFirstOrThrow();
@@ -111,6 +115,27 @@ export async function getPost(db: Db, postId: string): Promise<PostDetail | null
   };
 }
 
+/** Every post of the given topics, with versions and approvals, oldest first. */
+export async function listPostsForTopics(
+  db: Db,
+  topicIds: readonly string[],
+): Promise<PostDetail[]> {
+  if (topicIds.length === 0) return [];
+  const rows = await db
+    .selectFrom('posts')
+    .select('id')
+    .where('topic_id', 'in', [...new Set(topicIds)])
+    .orderBy('created_at')
+    .orderBy('platform')
+    .execute();
+  const posts: PostDetail[] = [];
+  for (const row of rows) {
+    const post = await getPost(db, row.id);
+    if (post) posts.push(post);
+  }
+  return posts;
+}
+
 async function requirePost(db: Db, postId: string): Promise<PostDetail> {
   const post = await getPost(db, postId);
   if (!post) throw notFound('post', postId);
@@ -132,6 +157,18 @@ export async function createPost(db: Db, input: CreatePostInput): Promise<PostDe
       throw new StoreError(
         'not_approved',
         `topic ${data.topicId} is ${topic.status}; only approved topics are drafted`,
+      );
+    }
+    const existing = await trx
+      .selectFrom('posts')
+      .select('id')
+      .where('topic_id', '=', topic.id)
+      .where('platform', '=', data.platform)
+      .executeTakeFirst();
+    if (existing) {
+      throw new StoreError(
+        'conflict',
+        `topic ${topic.id} already has a ${data.platform} post (${existing.id}); add a version to it`,
       );
     }
     const post = await trx
