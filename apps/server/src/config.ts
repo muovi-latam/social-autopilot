@@ -96,6 +96,27 @@ export const envSchema = z.object({
    */
   REVIEW_SWEEP_CRON: z.string().default('* * * * *'),
   /**
+   * How often the worker looks for posts to be posted by hand whose time came, to send their
+   * reminder webhook (cron, in PLAN_TIMEZONE). Only used when MANUAL_REMINDER_WEBHOOK_URL is set.
+   */
+  MANUAL_REMINDER_CRON: z.string().default('* * * * *'),
+  /**
+   * Optional: where the reminder of a post to be posted by hand is POSTed when its time comes.
+   * The body has only the post id, platform, time and an app link, signed with
+   * MANUAL_REMINDER_WEBHOOK_SECRET (required with it).
+   */
+  MANUAL_REMINDER_WEBHOOK_URL: optional(
+    z
+      .string()
+      .trim()
+      .url()
+      .refine((u) => /^https?:\/\//.test(u), 'must be an http(s) address'),
+  ),
+  /** The HMAC-SHA256 key of the reminder webhook's signature; at least 32 characters. */
+  MANUAL_REMINDER_WEBHOOK_SECRET: optional(z.string().min(32, 'at least 32 characters')),
+  /** The web app's address, for the links in reminders. */
+  APP_URL: z.string().trim().url().default('http://localhost:8080'),
+  /**
    * The voice id or name the `voice` step reads video scripts with (the provider's own id, e.g.
    * an ElevenLabs voice id). Without it, videos get captions only.
    */
@@ -208,6 +229,17 @@ export const envSchema = z.object({
 
 export type Config = z.infer<typeof envSchema>;
 
+/** The reminder webhook's settings, or null when it is off; a URL without a secret is refused. */
+export function reminderWebhookFrom(config: Config): { url: string; secret: string } | null {
+  if (!config.MANUAL_REMINDER_WEBHOOK_URL) return null;
+  if (!config.MANUAL_REMINDER_WEBHOOK_SECRET) {
+    throw new Error(
+      'MANUAL_REMINDER_WEBHOOK_URL is set without MANUAL_REMINDER_WEBHOOK_SECRET: reminders are signed',
+    );
+  }
+  return { url: config.MANUAL_REMINDER_WEBHOOK_URL, secret: config.MANUAL_REMINDER_WEBHOOK_SECRET };
+}
+
 /** The part of the configuration the budget checks read. */
 export interface BudgetPolicy {
   weeklyCapUsd: number;
@@ -267,5 +299,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const problems = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Invalid environment: ${problems}`);
   }
+  reminderWebhookFrom(result.data);
   return result.data;
 }

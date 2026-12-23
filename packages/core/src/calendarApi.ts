@@ -137,6 +137,8 @@ export const editableContentSchema = z
     slides: z.array(slideSchema).min(1).max(20).optional(),
     overlay: z.record(z.string(), z.string().max(2000)).optional(),
     script: z.array(scriptBeatSchema).min(1).max(40).optional(),
+    /** An empty string removes the first comment. */
+    firstComment: z.string().max(5000).optional(),
   })
   .strict()
   .refine((c) => Object.keys(c).length > 0, 'nothing to change');

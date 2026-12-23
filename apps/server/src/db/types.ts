@@ -401,6 +401,30 @@ export interface PublicationsTable {
   updated_at: Generated<Date>;
 }
 
+export interface ManualPostingEventsTable {
+  id: Generated<string>;
+  brand_id: string;
+  publication_id: string | null;
+  post_id: string;
+  post_version_id: string;
+  kind: 'posted' | 'undone' | 'not_posted';
+  actor: string;
+  reason: string | null;
+  permalink: string | null;
+  at: Timestamp;
+  created_at: CreatedAt;
+}
+
+export interface ManualRemindersTable {
+  post_id: string;
+  scheduled_at: Timestamp;
+  attempts: Generated<number>;
+  last_attempt_at: Timestamp | null;
+  sent_at: Timestamp | null;
+  last_error: string | null;
+  created_at: CreatedAt;
+}
+
 export interface Database {
   brands: BrandsTable;
   signals: SignalsTable;
@@ -427,4 +451,6 @@ export interface Database {
   platform_connections: PlatformConnectionsTable;
   oauth_sessions: OauthSessionsTable;
   publications: PublicationsTable;
+  manual_posting_events: ManualPostingEventsTable;
+  manual_reminders: ManualRemindersTable;
 }

@@ -83,6 +83,10 @@ export function applyEdit(
     );
   }
   if (change.script) content.script = change.script;
+  if (change.firstComment !== undefined) {
+    if (change.firstComment.trim()) content.firstComment = change.firstComment.trim();
+    else delete content.firstComment;
+  }
   const tags = content.text.match(new RegExp(HASHTAG_RE.source, 'gu')) ?? [];
   content.hashtags = [...new Set(tags.map((t) => t.replace(/^#/, '')))];
   return content;

@@ -1,4 +1,12 @@
 import type {
+  MarkPostedBody,
+  NotPostedBody,
+  NotPostedResponse,
+  PostingHistoryResponse,
+  PostingKit,
+  PublicationResponse,
+  ToPostResponse,
+  UndoPostedBody,
   ApprovalResponse,
   ApproveBody,
   ConnectionsResponse,
@@ -37,6 +45,11 @@ import type {
   UpdateTopicInput,
 } from '@social-autopilot/core';
 import {
+  notPostedResponseSchema,
+  postingHistoryResponseSchema,
+  postingKitSchema,
+  publicationResponseSchema,
+  toPostResponseSchema,
   approvalResponseSchema,
   blockedResponseSchema,
   connectionsResponseSchema,
@@ -380,4 +393,55 @@ export async function retryPublish(postId: string, by: string): Promise<Publicat
   return publicationListResponseSchema.parse(
     await request(`/posts/${postId}/publish/retry`, json('POST', { by })),
   ).publications;
+}
+
+// --- Posting by hand (issue #13) ----------------------------------------------------------
+
+export async function fetchToPost(days = 14, signal?: AbortSignal): Promise<ToPostResponse> {
+  const query = new URLSearchParams({ days: String(days) });
+  return toPostResponseSchema.parse(await request(`/to-post?${query}`, { signal }));
+}
+
+export async function fetchKit(postId: string, signal?: AbortSignal): Promise<PostingKit> {
+  return postingKitSchema.parse(await request(`/posts/${postId}/kit`, { signal }));
+}
+
+export const kitFileUrl = (postId: string, fileId: string) =>
+  `/api/posts/${postId}/kit/files/${fileId}`;
+export const kitArchiveUrl = (postId: string) => `/api/posts/${postId}/kit/archive`;
+
+export async function fetchPostingHistory(
+  postId: string,
+  signal?: AbortSignal,
+): Promise<PostingHistoryResponse> {
+  return postingHistoryResponseSchema.parse(
+    await request(`/posts/${postId}/posting-history`, { signal }),
+  );
+}
+
+export async function markPosted(
+  postId: string,
+  body: MarkPostedBody,
+): Promise<PublicationResponse> {
+  return publicationResponseSchema.parse(
+    await request(`/posts/${postId}/posted`, json('POST', body)),
+  );
+}
+
+export async function undoPosted(
+  postId: string,
+  body: UndoPostedBody,
+): Promise<PublicationResponse> {
+  return publicationResponseSchema.parse(
+    await request(`/posts/${postId}/posted/undo`, json('POST', body)),
+  );
+}
+
+export async function markNotPosted(
+  postId: string,
+  body: NotPostedBody,
+): Promise<NotPostedResponse> {
+  return notPostedResponseSchema.parse(
+    await request(`/posts/${postId}/not-posted`, json('POST', body)),
+  );
 }

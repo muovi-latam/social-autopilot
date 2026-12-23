@@ -22,6 +22,7 @@ import {
   schedulePost,
   unschedulePost,
 } from './api';
+import { PostingKitPanel } from './PostingKit';
 import { RenderPreview } from './RenderPreview';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -199,6 +200,18 @@ export function PostPanel({
 
       <RenderPreview post={post} version={latest} reviewer={reviewer} onChange={load} />
       <ContentView content={latest.content} />
+      {post.publishMode === 'manual' &&
+        ['approved', 'scheduled', 'published'].includes(post.status) && (
+          <PostingKitPanel
+            key={`${post.status}-${latest.id}`}
+            post={post}
+            reviewer={reviewer}
+            onChange={async () => {
+              await load();
+              await onChange();
+            }}
+          />
+        )}
 
       <section aria-label="Checks" className="space-y-3">
         {groups.map(([title, list]) =>
@@ -365,6 +378,12 @@ function ContentView({ content }: { content: PostContent }) {
         </ol>
       ) : (
         <p className="whitespace-pre-wrap">{content.text}</p>
+      )}
+      {content.firstComment && (
+        <p className="whitespace-pre-wrap">
+          <span className="text-xs font-medium text-slate-600">First comment: </span>
+          {content.firstComment}
+        </p>
       )}
       {content.slides && (
         <ol className="list-decimal space-y-1 pl-5">
@@ -740,7 +759,11 @@ function PublicationView({
   busy: boolean;
   onRetry: () => void;
 }) {
-  const publication = post.publications[0];
+  // A manual publication is queued only after an undo: the post is waiting to be posted by hand
+  // again, which the "Goes out by hand" line says better than "Publishing queued".
+  const latest = post.publications[0];
+  const publication =
+    latest && !(latest.mode === 'manual' && latest.status === 'queued') ? latest : undefined;
   if (!publication) {
     if (post.status !== 'scheduled') return null;
     return (

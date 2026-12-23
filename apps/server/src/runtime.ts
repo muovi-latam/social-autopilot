@@ -36,6 +36,13 @@ import { createRenderer } from './renders/renderer.js';
 import type { PlatformLimits } from './drafts/platformLimits.js';
 import { PLATFORMS_FILE, loadPlatformLimits } from './drafts/platformLimits.js';
 import type { PlanRequest, PlanResult } from './planner/planner.js';
+import type { ManualPosting } from './publishing/manual.js';
+import { createManualPosting } from './publishing/manual.js';
+import {
+  createPgPublicationStore,
+  createPgReminderStore,
+} from './publishing/pgPublicationStore.js';
+import type { ReminderStore } from './publishing/publicationStore.js';
 import { runPlanner } from './planner/planner.js';
 import type { SourceRunSummary } from './sources/collect.js';
 import { collectSources } from './sources/collect.js';
@@ -97,6 +104,12 @@ export interface Runtime {
     exp: string;
     sig: string;
   }): Promise<SignedFile | null>;
+  /** skills/_lib/platforms.json as loaded at start, or null when it could not be read. */
+  platformLimits(): PlatformLimits | null;
+  /** Posting by hand (issue #13): the queue, mark as posted, undo, not posted. */
+  posting: ManualPosting;
+  /** Which reminders of posts to be posted by hand went out. */
+  reminders: ReminderStore;
 }
 
 export interface RuntimeOptions {
@@ -232,6 +245,9 @@ export async function createRuntime(
   );
 
   return {
+    platformLimits: () => limits,
+    posting: createManualPosting({ store: createPgPublicationStore(db) }),
+    reminders: createPgReminderStore(db),
     db,
     config,
     policy,

@@ -2,7 +2,7 @@
 
 A self-hosted system that plans, drafts and publishes a business's social media every week, from what is actually happening in that business and its market.
 
-> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters, the weekly planner with topic approval, drafting (one post per platform, with the deterministic checks), the media library (your own photos first, tagged, with consent) and rendering (images, carousels and short videos from the brand's templates, with generated pictures and clips where the plan asks for them), the checks with a quality score and the approval gate, the calendar (approve, schedule, edit by hand or by instruction), platform connections (encrypted tokens, health checks) and publishing to Instagram and Facebook through the Graph API (off until you turn it on) are in place; the other platforms are posted by hand for now. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
+> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters, the weekly planner with topic approval, drafting (one post per platform, with the deterministic checks), the media library (your own photos first, tagged, with consent) and rendering (images, carousels and short videos from the brand's templates, with generated pictures and clips where the plan asks for them), the checks with a quality score and the approval gate, the calendar (approve, schedule, edit by hand or by instruction), platform connections (encrypted tokens, health checks) and publishing to Instagram and Facebook through the Graph API (off until you turn it on) are in place; every other platform, and Instagram or Facebook in manual mode, is posted by hand (a "To post" queue, the files and text to post, mark as posted). How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
 
 ## What it does
 
@@ -44,7 +44,7 @@ Small and mid-sized businesses and product teams that want a steady, useful soci
 | `packages/llm` | One interface for text (with tool calling), image, video (job-based: submit, poll, cancel) and speech models; `fetch`-only adapters for Anthropic, Google Gemini (text, images, Omni video, speech) and any OpenAI-compatible endpoint, plus OpenAI images, fal.ai, Replicate, Runway, ElevenLabs, a generic HTTP adapter configured in YAML and `none` (fall back to the media library); checked media downloads; the price table, the budget hook every paid call goes through, step routing from `models.example.yaml` and `dataBlock` for untrusted text. |
 | `packages/render` | Server-side rendering from the brand's templates: images and carousels with Satori and resvg (no browser), short videos with the `ffmpeg` binary; text auto-fit, focal-point crops, safe areas, the mandatory AI badge and a report (overflow, upscaled pictures, WCAG contrast, missing pictures). Pure functions, no database or network. See its [README](packages/render/README.md). |
 | `apps/server` | Fastify HTTP API (`src/index.ts`), the pg-boss worker (`src/worker.ts`), the weekly planner (`src/planner`), the drafter and its checks (`src/drafts`), the media library (`src/media`: upload checks, local and S3 storage), prompts in `prompts/`, source collection (`src/sources`) and the Postgres migrations (`src/db/migrations`). |
-| `apps/web` | Vite + React + Tailwind web app: the week's topics to approve, the drafts, the media library, and the calendar. |
+| `apps/web` | Vite + React + Tailwind web app: the week's topics to approve, the drafts, the media library, the calendar, and the posts to put up by hand. |
 | `brands/example` | A fictional brand kit (Acme Plumbing) to copy from. |
 
 ### Run everything in Docker
@@ -112,8 +112,32 @@ Every AI and paid data call is logged in `cost_entries` with its provider, model
 7. **Redraft.** On the Drafts page a person reads the drafts of each topic side by side and asks for a new version in plain words ("make the hook shorter"). The instruction is stored on the new version, and a new version sends an approved post back to draft.
 8. **Render.** Every new version with a template is queued for rendering (a database trigger, so a redraft or a photo swap renders again), and the worker renders it within a minute (`RENDER_SWEEP_CRON`). See below.
 9. **Review and schedule.** On the Calendar page (month or week, in the brand's time zone, `PLAN_TIMEZONE`) a person opens a post, reads every check of its latest version with the quality score, ticks the figures they checked, and approves or rejects it with their name. An approved post is scheduled with the time picker, or dragged to another day (Alt + arrow keys from the keyboard). A post can be edited by hand there, or changed by instruction: the model returns a proposal shown as a diff, and nothing changes until the person accepts it.
-
 10. **Publish.** A scheduled post goes out at its time: by hand (the default, for every platform), or through the platform's API for Instagram and Facebook once the brand connected its Meta account and switched the platform to API mode. See [Publishing](#publishing).
+
+### Posting by hand
+
+The **To post** page lists the posts to put up by hand (the post's mode, copied from its platform's connection, is `manual`; a post the API publishes never shows there and cannot be marked by hand): scheduled, with an approval of their latest version and no blocking check (`version_blocking_reasons`, migration 0007), overdue ones first (time passed over an hour ago, up to 14 days back), then today's, then the next two weeks, refreshed every minute. A post whose time came shows **Post now**. Opening one shows its kit in the post panel (also on the Calendar):
+
+- **Files:** the rendered image, carousel slides or MP4, named `<date>-<platform>-<format>-<post>-v<version>`, slides numbered `-slide-01.png`…, and a zip of all of them when there is more than one. Names are built from those parts only (letters, digits, dashes), never from the post's text; the zip is flat, stored, with a fixed date, so the same files always give the same bytes, and a name with a path, `..` or any other character is refused.
+- **Text to copy,** each with its own button: the caption; an X thread part by part ("Post 2 of 5"); YouTube's title, description, tags (the hashtags without `#`) and chapters (the `0:00 Title` lines of the description) separately; the first comment where the draft has one (LinkedIn, TikTok and others; it gets the same checks as the text); the alt text of each picture where the app takes it.
+- **Tips,** a few lines with numbers from `skills/_lib/platforms.json`: how to post a thread, slide count, links not clickable, Shorts length, chapters YouTube would not show, cover frame, the AI label when the render has generated media.
+- **The platform's own page,** only where its documentation names one (checked 2026-12-23): X's post Web Intent (`https://x.com/intent/tweet?text=…`, the text or the first post of a thread filled in) and YouTube Studio (`https://studio.youtube.com/`, then Create, Upload videos). Instagram, Facebook, LinkedIn and TikTok document no address that opens their composer for a Page or company account, so none is offered. Never a third-party link.
+
+**Mark as posted** records who posted it and, optionally, the link to the post, which must be `https://` on the platform's own domain (`x.com`/`twitter.com`, `youtube.com`/`youtu.be`, `linkedin.com`, `tiktok.com`, `instagram.com`, `facebook.com`/`fb.watch`, or a subdomain). Only the post's latest version can be marked, approved and with no blocking check, and only on an approved or scheduled post; the approval trigger of migration 0001 refuses an unapproved latest version in the database too. It is the shared publication of [Publishing](#publishing), with mode `manual`: one per post, version and platform, written by `store/publications.ts`; the trigger of migration 0008 makes the post `published`, and a published post takes no new version. A `posted` event keeps who and the link.
+
+**Undo** within 10 minutes, with a reason: the publication goes back to `queued` and the post to `scheduled` (or `approved` when it had no time), both by the database's triggers (migration 0009). A published publication is otherwise final; the one exception is a `manual` one, in the transaction that recorded its `undone` event, timed less than 10 minutes after it was published. `queued` rather than `cancelled`, so the same version can be marked again later (the same publication) or, if the platform is switched to API mode, published by the worker. An `undone` event keeps who, when and why.
+
+**Not posted,** with a reason: the post goes back to **draft**, off the schedule. Draft rather than a new "cancelled" status, because a post that was not put up at its time usually needs a look (a date or an offer in it may be stale) and the existing rules then apply unchanged: a person approves it again before it can be scheduled; to drop it for good, reject it. The reason is recorded as a `not_posted` event; no publication is created.
+
+**Reminders.** In the app, the To post page. Optionally, a webhook: set `MANUAL_REMINDER_WEBHOOK_URL` and `MANUAL_REMINDER_WEBHOOK_SECRET` (at least 32 characters; a URL without a secret stops the server at start) and the worker POSTs once per post and scheduled time, when the time comes (`MANUAL_REMINDER_CRON`, every minute; up to three tries a minute apart; nothing for posts more than 24 hours late). The body is only:
+
+```json
+{ "event": "manual_post.due", "postId": "…", "platform": "x", "scheduledAt": "2026-01-13T12:00:00.000Z", "url": "<APP_URL>/#/to-post?post=…" }
+```
+
+No text, no file, no name, no token. It is signed: `x-social-autopilot-timestamp` is the time in Unix seconds and `x-social-autopilot-signature` is `sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` with the secret. Recompute it on the raw body, compare in constant time and refuse a timestamp more than five minutes off (`verifyReminderSignature` in `apps/server/src/publishing/reminders.ts` does it). Redirects are not followed; any status other than 2xx is a failure.
+
+The rules (`apps/server/src/publishing/manual.ts`) sit on a small `PublicationStore` interface: the database one writes the shared `publications` table and `manual_posting_events` (migration 0009), an in-memory one runs the same rules in tests.
 
 ### Connections
 
@@ -212,7 +236,7 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `POST /posts/:id/approve` | `{ versionId, approvedBy, acknowledgements?: ["draft:<n>"], note? }`: approve the latest version, recording the figures and quotes checked. 409 `blocked` with `blocking` (the checks) when a blocking check stands; 409 for an older version |
 | `POST /posts/:id/reject` | `{ versionId, note, by }` |
 | `POST /posts/:id/schedule` / `POST /posts/:id/unschedule` | `{ at }`: schedule or move a post whose latest version is approved (409 `not_approved` otherwise) / take it off the schedule, still approved |
-| `PATCH /posts/:id/content` | `{ baseVersionId, content: { text?, title?, thread?, slides?, overlay?, script? }, by }`: a new version written by the person; checks run again, a render is queued, an approved post goes back to draft. 409 when `baseVersionId` is not the latest |
+| `PATCH /posts/:id/content` | `{ baseVersionId, content: { text?, title?, thread?, slides?, overlay?, script?, firstComment? }, by }`: a new version written by the person; checks run again, a render is queued, an approved post goes back to draft. 409 when `baseVersionId` is not the latest |
 | `POST /posts/:id/proposals` / `GET /posts/:id/proposals` | `{ instruction, by }`: the `draft` model's proposal (201), or the reason it has none (200, `refused` or `failed`); nothing changes on the post / the post's proposals, with `stale` when the post moved on |
 | `POST /proposals/:id/accept` / `POST /proposals/:id/discard` | `{ by }`: accept as a new version (409 when stale or decided) / discard |
 | `GET /connections` | Each platform's mode, pause, health and warnings, the Meta account and token facts (never the token), the server switches and what the API mode still needs |
@@ -221,8 +245,15 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `GET /connections/meta/sessions/:id` / `POST /connections/meta/sessions/:id/select` | The Pages the login can manage / `{ pageId, by }`: connect that Page (needs the login cookie) |
 | `POST /connections/meta/token` | `{ token, by }`: a pasted Page token, checked with `debug_token` before it is saved |
 | `POST /connections/meta/check` / `DELETE /connections/meta` | Check the token now / `{ by }`: disconnect (the token is deleted) |
-| `GET /posts/:id/publications` / `POST /posts/:id/publish/retry` | The post's publications, newest first / `{ by }`: try a failed post again (409 unless failed) |
+| `GET /posts/:id/publications` / `POST /posts/:id/publish/retry` | The post's publications (API and by hand), newest first / `{ by }`: try a failed post again (409 unless failed) |
 | `GET /public/renders/:file?post&exp&sig` | A rendered file for the platform to fetch, by signed URL only; anything wrong is a plain 404 |
+| `GET /to-post?days=14` | Posts to put up by hand: overdue (last 14 days), then the next `days` days, each with `state` `upcoming`, `due` or `overdue` |
+| `GET /posts/:id/kit` | The kit of the latest version: files and their names, text to copy, tips, the compose page, whether it is ready and why not |
+| `GET /posts/:id/kit/files/:fileId` / `GET /posts/:id/kit/archive` | One file of the kit as a download with its kit name / all of them in one zip (only with two or more) |
+| `POST /posts/:id/posted` | `{ versionId, postedBy, permalink? }`: mark as posted. 409 unless `versionId` is the approved latest version of an approved or scheduled post with no blocking check, or for a post its platform publishes through the API; 400 for a link off the platform's domain |
+| `POST /posts/:id/posted/undo` | `{ by, reason }`: within 10 minutes; back to scheduled. 409 after |
+| `POST /posts/:id/not-posted` | `{ by, reason }`: back to draft, off the schedule; returns the `not_posted` event |
+| `GET /posts/:id/posting-history` | What people did by hand (`posted`, `undone`, `not_posted`, with who, the reason and the link), newest first, and `undoUntil` |
 | `POST /plan/run` | `{ weekStart?, force? }`: plan now; returns the run (`succeeded`, `refused` or `failed`, with the reason) |
 | `GET /plan/runs?weekStart=` | The week's plan runs, newest first |
 | `POST /notes` / `GET /notes` | Add a team note `{ text, createdBy, observedAt?, kind?, url?, tags? }` / list the latest |
@@ -243,6 +274,10 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `RENDER_SWEEP_CRON` | `* * * * *` | How often the worker renders queued versions and polls video jobs |
 | `REVIEW_SWEEP_CRON` | `* * * * *` | How often the worker asks the `check` model to score new draft versions (once each) |
 | `RENDER_VOICE_ID` | (none) | The voice the `voice` step reads video scripts with; without it, videos have captions only |
+| `MANUAL_REMINDER_WEBHOOK_URL` | (none) | Optional: where a reminder is POSTed when a post to put up by hand reaches its time (see [Posting by hand](#posting-by-hand)) |
+| `MANUAL_REMINDER_WEBHOOK_SECRET` | (none) | The reminder's HMAC-SHA256 key, at least 32 characters; required with the URL |
+| `MANUAL_REMINDER_CRON` | `* * * * *` | How often the worker looks for reminders to send (only with the URL) |
+| `APP_URL` | `http://localhost:8080` | The web app's address, for the link in reminders |
 | `PLAN_TIMEZONE` | `UTC` | IANA time zone of the schedules and the brand's time zone on the calendar; weeks still start Monday 00:00 UTC |
 | `MEDIA_STORE` | `local` | Where library files live: `local` or `s3` |
 | `MEDIA_DIR` | `data/media` (`/data/media` in Docker, a volume) | The library's folder when `MEDIA_STORE=local` |

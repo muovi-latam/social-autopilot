@@ -27,6 +27,8 @@ import { registerMediaRoutes } from './media/routes.js';
 import type { PublishingRoutesDeps } from './publishing/routes.js';
 import { registerPublishingRoutes } from './publishing/routes.js';
 import { REDACTED, SECRET_FIELDS, redactSecrets } from './publishing/redact.js';
+import type { PostingRoutesDeps } from './publishing/manualRoutes.js';
+import { registerPostingRoutes } from './publishing/manualRoutes.js';
 import type { RenderRoutesDeps } from './renders/routes.js';
 import { registerRenderRoutes } from './renders/routes.js';
 import type { SourceRunSummary } from './sources/collect.js';
@@ -69,6 +71,8 @@ export interface AppDeps {
   calendar?: CalendarRoutesDeps;
   /** Connections and publishing (issues #23 and #12); registered only when it is given. */
   publishing?: PublishingRoutesDeps;
+  /** Posting by hand (issue #13); registered only when it is given. */
+  posting?: PostingRoutesDeps;
 }
 
 /**
@@ -292,6 +296,10 @@ export function buildApp(
 
   const publishing = deps.publishing;
   if (publishing) registerPublishingRoutes(app, publishing);
+  // --- Posting by hand (issue #13) ---------------------------------------------------------
+
+  const posting = deps.posting;
+  if (posting) registerPostingRoutes(app, posting);
 
   // --- Team notes and sources ----------------------------------------------------
 

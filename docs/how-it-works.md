@@ -8,7 +8,7 @@ The whole system in one page. The detailed design is in [design.md](design.md); 
 - Drafts: one text per platform, visuals rendered from your templates, costs shown before image/video generation.
 - Checks run on every draft (rules, facts, quality, similarity to competitors); what a redraft can fix is redrafted once, the rest is flagged. Each version gets a quality score from 0 to 100, from its checks only.
 - On the calendar (month or week, in the brand's time zone) you approve each post with your name, schedule it or drag it to another day, and edit it by hand or by instruction (the model proposes, you accept or discard the diff).
-- You approve each post; the worker publishes at its time, or gives you file + text for manual platforms.
+- You approve each post; the worker publishes at its time, or gives you file + text for manual platforms: a "To post" page (overdue, today, upcoming), a kit per post (files named for the platform, a zip for slides, each text with a copy button, short tips, the platform's own compose page where documented), "Mark as posted" with who and the link (only the approved latest version; undo within 10 minutes), "Not posted" with a reason (back to draft), and an optional signed reminder webhook with no post text in it.
 - Results (reach, saves, comments) come back and weigh next week's plan.
 
 ## Plugging in LLMs
@@ -55,10 +55,11 @@ The whole system in one page. The detailed design is in [design.md](design.md); 
 ## Per platform
 - Instagram: carousels, Reels, single images, stories; caption 2,200 chars, hook in the first lines, few hashtags.
 - Facebook: same assets resized, plainer and slightly longer text, Reels up to 90 s.
-- X: short post or thread from the same topic, 280 weighted chars each, manual posting first (API is paid).
-- LinkedIn: company-page voice, text post or PDF carousel, business audience; manual until the app is approved.
-- TikTok: vertical video script with on-screen text and beats; drafts to the inbox until the app is audited.
-- YouTube: Shorts from the same vertical video; long-form outline, title, description, chapters and thumbnail brief.
+- X: short post or thread from the same topic, 280 weighted chars each, manual posting first (API is paid). The kit copies each part of a thread on its own and opens X's post Web Intent with the first part filled in.
+- LinkedIn: company-page voice, text post or PDF carousel, business audience; manual until the app is approved. The kit gives the text and the first comment; slides come as images (save them as a PDF for a document post).
+- TikTok: vertical video script with on-screen text and beats; drafts to the inbox until the app is audited; posted by hand until then, from the MP4 and the caption.
+- YouTube: Shorts from the same vertical video; long-form outline, title, description, chapters and thumbnail brief. The kit copies title, description, tags and chapters separately and links to YouTube Studio.
+- Instagram and Facebook: posted by hand from the same kit while their connection is in manual mode.
 - The skill pack's linter enforces each platform's verified limits before a post can be approved.
 
 ## Safety that never switches off

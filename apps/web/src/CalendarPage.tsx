@@ -386,7 +386,12 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
                                 (entry.blockingCount > 0
                                   ? `, ${entry.blockingCount} blocking check(s)`
                                   : '') +
-                                (entry.publication && entry.publication.status !== 'published'
+                                (entry.publication &&
+                                entry.publication.status !== 'published' &&
+                                !(
+                                  entry.publication.mode === 'manual' &&
+                                  entry.publication.status === 'queued'
+                                )
                                   ? `, publishing ${entry.publication.status}`
                                   : '')
                               }

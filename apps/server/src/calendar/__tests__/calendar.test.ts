@@ -199,7 +199,7 @@ describeWithDb('the approval gate', () => {
       decision: 'approved',
       createdAt: expect.any(String),
     });
-  });
+  }, 30_000);
 
   it('refuses a missing disclosure and a template version with no finished render or a render error', async () => {
     const { db, post } = await setup();

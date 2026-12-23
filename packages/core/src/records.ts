@@ -142,6 +142,11 @@ export const postContentSchema = z.object({
   /** Carousels: the copy of each slide. */
   slides: z.array(slideSchema).optional(),
   hashtags: z.array(z.string()).optional(),
+  /**
+   * A comment to add under the post once it is up (LinkedIn, TikTok, Instagram, Facebook), when
+   * the draft has one. It gets the same brand, placeholder and fact checks as the text.
+   */
+  firstComment: z.string().optional(),
   /** The template and where each picture will come from. */
   mediaPlan: mediaPlanSchema.optional(),
   /** The words drawn on the picture, by the template's text slot id (image and video templates). */

@@ -6,6 +6,7 @@ import { DRAFT_APPROVED_QUEUE, runDraftApproved } from './jobs/draftApproved.js'
 import { RENDER_POSTS_QUEUE, runRenderPosts } from './jobs/renderPosts.js';
 import { CHECK_TOKENS_QUEUE, runCheckTokens } from './jobs/checkTokens.js';
 import { PUBLISH_POSTS_QUEUE, runPublishPosts } from './jobs/publishPosts.js';
+import { MANUAL_REMINDERS_QUEUE, runManualReminders } from './jobs/manualReminders.js';
 import { REVIEW_VERSIONS_QUEUE, runReviewVersions } from './jobs/reviewVersions.js';
 import { WEEKLY_PLAN_QUEUE, runWeeklyPlan } from './jobs/weeklyPlan.js';
 import { createRuntime } from './runtime.js';
@@ -60,6 +61,13 @@ await boss.schedule(CHECK_TOKENS_QUEUE, config.TOKEN_HEALTH_CRON, null, { tz });
 await boss.work(CHECK_TOKENS_QUEUE, async () => {
   await runCheckTokens(runtime);
 });
+if (config.MANUAL_REMINDER_WEBHOOK_URL) {
+  await boss.createQueue(MANUAL_REMINDERS_QUEUE);
+  await boss.schedule(MANUAL_REMINDERS_QUEUE, config.MANUAL_REMINDER_CRON, null, { tz });
+  await boss.work(MANUAL_REMINDERS_QUEUE, async () => {
+    await runManualReminders(runtime);
+  });
+}
 
 console.log(
   `worker started (${tz}): ${COLLECT_SOURCES_QUEUE} at "${runtime.sources.cron}", ` +
@@ -68,7 +76,10 @@ console.log(
     `${RENDER_POSTS_QUEUE} at "${config.RENDER_SWEEP_CRON}", ` +
     `${REVIEW_VERSIONS_QUEUE} at "${config.REVIEW_SWEEP_CRON}", ` +
     `${PUBLISH_POSTS_QUEUE} at "${config.PUBLISH_SWEEP_CRON}" (publishing ${config.PUBLISHING_ENABLED ? 'ON' : 'off'}), ` +
-    `${CHECK_TOKENS_QUEUE} at "${config.TOKEN_HEALTH_CRON}"`,
+    `${CHECK_TOKENS_QUEUE} at "${config.TOKEN_HEALTH_CRON}"` +
+    (config.MANUAL_REMINDER_WEBHOOK_URL
+      ? `, ${MANUAL_REMINDERS_QUEUE} at "${config.MANUAL_REMINDER_CRON}"`
+      : ''),
 );
 
 const shutdown = async () => {

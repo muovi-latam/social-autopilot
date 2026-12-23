@@ -346,53 +346,108 @@ export async function markPublished(
     }
     const latest = await latestVersion(trx, post.id);
     if (!latest) throw notFound('version of post', post.id);
-    const existing = await trx
-      .selectFrom('publications')
-      .selectAll()
-      .where('post_id', '=', post.id)
-      .where('post_version_id', '=', latest.id)
-      .where('platform', '=', post.platform)
-      .forUpdate()
-      .executeTakeFirst();
-    if (
-      existing?.status === 'publishing' &&
-      existing.locked_until &&
-      existing.locked_until > new Date()
-    ) {
-      throw new StoreError(
-        'conflict',
-        `post ${post.id} is being published by the worker right now`,
-      );
-    }
-    const values = {
+    return writePublished(trx, {
+      post,
+      versionId: latest.id,
       mode: input.mode,
-      status: 'published' as const,
-      external_id: input.externalId ?? null,
+      by: input.by,
+      externalId: input.externalId ?? null,
       permalink: input.permalink ?? null,
-      published_by: input.by,
-      published_at: new Date(),
-      error: input.note ?? null,
-      locked_until: null,
-      next_attempt_at: null,
-    };
-    const row = existing
-      ? await trx
-          .updateTable('publications')
-          .set(values)
-          .where('id', '=', existing.id)
-          .returningAll()
-          .executeTakeFirstOrThrow()
-      : await trx
-          .insertInto('publications')
-          .values({
-            brand_id: post.brand_id,
-            post_id: post.id,
-            post_version_id: latest.id,
-            platform: post.platform,
-            ...values,
-          })
-          .returningAll()
-          .executeTakeFirstOrThrow();
-    return toPublication(row);
+      note: input.note ?? null,
+    });
   });
+}
+
+/**
+ * Writes the publication of one version as `published`, inside the caller's transaction, which
+ * holds the post's lock (`lockPost`) and has checked the post may be published: creates it, or
+ * takes the one already there for that version (queued, failed, a worker's whose lease ran out,
+ * or a manual one that was undone). The post becomes published by the trigger of migration 0008.
+ */
+export async function writePublished(
+  trx: Trx,
+  input: {
+    post: { id: string; brand_id: string; platform: Platform };
+    versionId: string;
+    mode: PublishMode;
+    by: string;
+    externalId: string | null;
+    permalink: string | null;
+    note: string | null;
+    now?: Date;
+  },
+): Promise<Publication> {
+  const { post } = input;
+  const existing = await trx
+    .selectFrom('publications')
+    .selectAll()
+    .where('post_id', '=', post.id)
+    .where('post_version_id', '=', input.versionId)
+    .where('platform', '=', post.platform)
+    .forUpdate()
+    .executeTakeFirst();
+  if (
+    existing?.status === 'publishing' &&
+    existing.locked_until &&
+    existing.locked_until > new Date()
+  ) {
+    throw new StoreError('conflict', `post ${post.id} is being published by the worker right now`);
+  }
+  const values = {
+    mode: input.mode,
+    status: 'published' as const,
+    external_id: input.externalId,
+    permalink: input.permalink,
+    published_by: input.by,
+    published_at: input.now ?? new Date(),
+    error: input.note,
+    locked_until: null,
+    next_attempt_at: null,
+  };
+  const row = existing
+    ? await trx
+        .updateTable('publications')
+        .set(values)
+        .where('id', '=', existing.id)
+        .returningAll()
+        .executeTakeFirstOrThrow()
+    : await trx
+        .insertInto('publications')
+        .values({
+          brand_id: post.brand_id,
+          post_id: post.id,
+          post_version_id: input.versionId,
+          platform: post.platform,
+          ...values,
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+  return toPublication(row);
+}
+
+/**
+ * Undoes a manual posting (issue #13): the publication goes back to `queued` and, by the
+ * triggers of migration 0009, its post back to `scheduled` (or `approved`). The database allows
+ * it only for a `manual` publication published less than 10 minutes ago, in the transaction
+ * that recorded the `undone` event with its reason.
+ */
+export async function undoManualPublication(trx: Trx, id: string): Promise<Publication> {
+  const row = await trx
+    .updateTable('publications')
+    .set({
+      status: 'queued',
+      published_at: null,
+      published_by: null,
+      external_id: null,
+      permalink: null,
+      error: null,
+      next_attempt_at: null,
+    })
+    .where('id', '=', id)
+    .where('mode', '=', 'manual')
+    .where('status', '=', 'published')
+    .returningAll()
+    .executeTakeFirst();
+  if (!row) throw new StoreError('conflict', `publication ${id} is not a manual posting to undo`);
+  return toPublication(row);
 }

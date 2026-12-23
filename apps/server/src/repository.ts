@@ -56,6 +56,8 @@ type RuntimeView = Pick<
       | 'discardProposal'
       | 'connections'
       | 'openSigned'
+      | 'posting'
+      | 'platformLimits'
     >
   >;
 
@@ -93,7 +95,9 @@ export function createRepository(
     discardProposal,
     connections,
     openSigned,
+    posting,
   } = runtime;
+  const platformLimits = runtime.platformLimits;
   return {
     ...(connections && openSigned
       ? {
@@ -111,6 +115,21 @@ export function createRepository(
               await retryPublication(db, { postId, by });
             },
             openSigned,
+          },
+        }
+      : {}),
+    ...(posting && renderer
+      ? {
+          posting: {
+            brandId: brand.id,
+            timeZone,
+            posting,
+            getPost: (postId: string) => getPost(db, postId),
+            limits: () => platformLimits?.() ?? null,
+            async openFile(fileId: string) {
+              const opened = await renderer.open(fileId);
+              return opened ? { body: opened.body, contentType: opened.contentType } : null;
+            },
           },
         }
       : {}),

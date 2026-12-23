@@ -6,11 +6,19 @@ import { CalendarPage } from './CalendarPage';
 import { ConnectionsPage } from './ConnectionsPage';
 import { DraftsPage } from './DraftsPage';
 import { LibraryPage } from './LibraryPage';
+import { ToPostPage } from './ToPostPage';
 import { TopicsPage } from './TopicsPage';
 
-type Page = 'topics' | 'drafts' | 'library' | 'calendar' | 'connections';
+type Page = 'topics' | 'drafts' | 'library' | 'calendar' | 'to-post' | 'connections';
 
-const PAGES: readonly Page[] = ['topics', 'drafts', 'library', 'calendar', 'connections'];
+const PAGES: readonly Page[] = [
+  'topics',
+  'drafts',
+  'library',
+  'calendar',
+  'to-post',
+  'connections',
+];
 
 /** The page of `#/<page>`, with or without a query (`#/connections?oauth=…`). */
 const pageFromHash = (): Page =>
@@ -70,6 +78,7 @@ export function App() {
             {link('drafts', 'Drafts')}
             {link('library', 'Library')}
             {link('calendar', 'Calendar')}
+            {link('to-post', 'To post')}
             {link('connections', 'Connections')}
           </nav>
         </div>
@@ -78,6 +87,7 @@ export function App() {
       {page === 'drafts' && <DraftsPage onSpend={refreshBudget} />}
       {page === 'library' && <LibraryPage />}
       {page === 'calendar' && <CalendarPage brand={brand} onSpend={refreshBudget} />}
+      {page === 'to-post' && <ToPostPage brand={brand} onSpend={refreshBudget} />}
       {page === 'connections' && <ConnectionsPage />}
     </>
   );

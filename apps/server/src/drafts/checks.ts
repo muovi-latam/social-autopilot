@@ -61,6 +61,7 @@ export function draftFields(content: PostContent): Field[] {
     fields.push({ where: `slide ${i + 1} headline`, text: slide.headline });
     if (slide.body) fields.push({ where: `slide ${i + 1} body`, text: slide.body });
   });
+  if (content.firstComment) fields.push({ where: 'first comment', text: content.firstComment });
   for (const slot of content.mediaPlan?.slots ?? []) {
     if (slot.alt) fields.push({ where: `${slot.slot} alt text`, text: slot.alt });
   }
