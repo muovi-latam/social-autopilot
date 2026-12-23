@@ -93,6 +93,29 @@ export class InvalidResponseError extends LlmError {
   }
 }
 
+/**
+ * The provider refused the prompt or its output on content-policy grounds (OpenAI
+ * `moderation_blocked`, fal `content_policy_violation`, Runway `SAFETY.*`, Gemini `safety`…).
+ * Never retried: the same prompt gets the same answer. Change the prompt or use the media library.
+ */
+export class ContentPolicyError extends LlmError {
+  constructor(message: string, options: LlmErrorOptions) {
+    super(message, { ...options, retryable: false });
+    this.name = 'ContentPolicyError';
+  }
+}
+
+/**
+ * A generated file could not be fetched safely: not https, a host the provider does not serve
+ * media from, over the size cap, or the wrong content type. Never retried.
+ */
+export class MediaDownloadError extends LlmError {
+  constructor(message: string, options: LlmErrorOptions) {
+    super(message, { ...options, retryable: false });
+    this.name = 'MediaDownloadError';
+  }
+}
+
 /** The budget refused the call (AI off, step off, or over the weekly cap). No call was made. */
 export class BudgetRefusedError extends Error {
   constructor(
@@ -123,7 +146,7 @@ export class UnpricedModelError extends Error {
   }
 }
 
-/** A capability that has an interface but no adapter yet (video, speech). */
+/** A capability that has an interface but no adapter yet. */
 export class NotImplementedError extends Error {
   constructor(what: string) {
     super(`${what} is not implemented yet: no adapter exists for it in @social-autopilot/llm.`);

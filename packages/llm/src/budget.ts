@@ -3,16 +3,20 @@ import type { ModelStep, Provider } from './types.js';
 
 /**
  * Model steps are what a model is configured for; cost steps are what the budget and its kill
- * switches know (the fixed list in @social-autopilot/core). Images and voice both belong to
- * rendering a post, so they are reserved and recorded under `render`.
+ * switches know (the fixed list in @social-autopilot/core). Images, video and voice all belong
+ * to rendering a post, so they are reserved and recorded under `render`.
  */
 export const COST_STEP: Record<ModelStep, CostStep> = {
   plan: 'plan',
   draft: 'draft',
   check: 'check',
   image: 'render',
+  video: 'render',
   voice: 'render',
 };
+
+/** Tokens for text, images, seconds of video, characters of speech. */
+export type CostUnit = 'tokens' | 'images' | 'seconds' | 'characters';
 
 export type BudgetRefusalReason = 'ai_disabled' | 'step_disabled' | 'over_budget';
 
@@ -32,8 +36,8 @@ export interface CostRecord {
   provider: Provider;
   model: string;
   units: number;
-  /** What `units` counts: `tokens` or `images`. */
-  unit: 'tokens' | 'images';
+  /** What `units` counts. */
+  unit: CostUnit;
   usd: number;
 }
 

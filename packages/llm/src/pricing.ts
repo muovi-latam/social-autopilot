@@ -6,7 +6,15 @@
 // not here, a local model (cost 0) or a negotiated rate, add it under `prices` in the models
 // config; config entries replace the defaults for the same key.
 
-import type { ImageRequest, ImageResolution, Provider, TextRequest, Usage } from './types.js';
+import type {
+  ImageRequest,
+  ImageResolution,
+  Provider,
+  SpeechRequest,
+  TextRequest,
+  Usage,
+  VideoRequest,
+} from './types.js';
 
 export interface TokenPrice {
   kind: 'tokens';
@@ -24,14 +32,44 @@ export interface TokenPrice {
 
 export interface ImagePrice {
   kind: 'image';
-  /** USD per output image, by resolution. Input tokens are not counted. */
-  perImage: Partial<Record<ImageResolution, number>>;
+  /**
+   * USD per output image, by a tier key the adapter computes: the resolution (`1K`, `2K`, `4K`)
+   * for Gemini, `quality/size` (e.g. `medium/1024x1536`) for OpenAI. `*` prices any other tier.
+   * Input tokens are not counted here.
+   */
+  perImage: Record<string, number>;
+  /**
+   * For providers that bill images by tokens and report them (OpenAI): the real cost is computed
+   * from the reported usage, and `perImage` is only the estimate.
+   */
+  usageTokens?: { textInputPerMTok: number; imageInputPerMTok: number; outputPerMTok: number };
   source: string;
   checked: string;
   note?: string;
 }
 
-export type PriceEntry = TokenPrice | ImagePrice;
+export interface VideoPrice {
+  kind: 'video';
+  /** USD per second of output video, by resolution (`720p`…); `*` prices any other. */
+  perSecond: Record<string, number>;
+  /** A floor some providers charge per generation. */
+  minimumUsd?: number;
+  source: string;
+  checked: string;
+  note?: string;
+}
+
+/** Speech, as the provider bills it: per 1,000 characters of text or per minute of audio. */
+export interface SpeechPrice {
+  kind: 'speech';
+  per1kChars?: number;
+  perMinute?: number;
+  source: string;
+  checked: string;
+  note?: string;
+}
+
+export type PriceEntry = TokenPrice | ImagePrice | VideoPrice | SpeechPrice;
 
 /** Keyed by `${provider}/${model}`. */
 export type PriceTable = Record<string, PriceEntry>;
@@ -57,11 +95,72 @@ const tokens = (
   ...extra,
 });
 
-const image = (perImage: ImagePrice['perImage'], source: string): ImagePrice => ({
+const image = (
+  perImage: ImagePrice['perImage'],
+  source: string,
+  extra: Partial<ImagePrice> = {},
+): ImagePrice => ({
   kind: 'image',
   perImage,
   source,
   checked: CHECKED,
+  ...extra,
+});
+
+const video = (
+  perSecond: VideoPrice['perSecond'],
+  source: string,
+  extra: Partial<VideoPrice> = {},
+): VideoPrice => ({ kind: 'video', perSecond, source, checked: CHECKED, ...extra });
+
+const speech = (
+  rate: { per1kChars: number } | { perMinute: number },
+  source: string,
+  extra: Partial<SpeechPrice> = {},
+): SpeechPrice => ({ kind: 'speech', ...rate, source, checked: CHECKED, ...extra });
+
+const OPENAI_IMAGES = 'https://developers.openai.com/api/docs/guides/image-generation';
+const GOOGLE_OMNI = 'https://aistudio.google.com/docs/models/gemini-omni-flash';
+const ELEVENLABS = 'https://elevenlabs.io/pricing/api';
+const RUNWAY = 'https://docs.dev.runwayml.com/guides/pricing';
+
+// OpenAI GPT Image: the guide's per-image table (Standard tier, output only), by quality and size.
+// Portrait and landscape cost the same. Real cost comes from the reported token usage.
+type Quality = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+const openaiImage = (table: Partial<Record<Quality, [square: number, tall: number]>>) => {
+  const perImage: Record<string, number> = {};
+  for (const [quality, [square, tall]] of Object.entries(table) as [Quality, [number, number]][]) {
+    perImage[`${quality}/1024x1024`] = square;
+    perImage[`${quality}/1024x1536`] = tall;
+    perImage[`${quality}/1536x1024`] = tall;
+  }
+  return image(perImage, OPENAI_IMAGES, {
+    usageTokens: { textInputPerMTok: 5, imageInputPerMTok: 8, outputPerMTok: 30 },
+    note:
+      "perImage is the guide's output-only estimate; Sunburst and Flare can use different token " +
+      'counts for one quality, so the adapter reserves 25% more plus the prompt. The settled ' +
+      'cost uses the token usage the API reports ($5 text in, $8 image in, $30 out per 1M, ' +
+      'https://developers.openai.com/api/docs/pricing).',
+  });
+};
+const GPT_IMAGE_2 = openaiImage({
+  low: [0.00588, 0.00474],
+  medium: [0.05268, 0.04116],
+  high: [0.21072, 0.16464],
+});
+const GPT_IMAGE_2_5 = openaiImage({
+  low: [0.00588, 0.00474],
+  medium: [0.01317, 0.01029],
+  high: [0.05268, 0.04116],
+  xhigh: [0.09366, 0.07377],
+  max: [0.21072, 0.16464],
+});
+const GPT_IMAGE_2_6 = openaiImage({
+  low: [0.02472, 0.01992],
+  medium: [0.04347, 0.03396],
+  high: [0.05268, 0.04116],
+  xhigh: [0.09366, 0.07377],
+  max: [0.21072, 0.16464],
 });
 
 const GEMINI_FLASH_NOTE =
@@ -105,6 +204,43 @@ export const DEFAULT_PRICES: PriceTable = {
     { '1K': 0.134, '2K': 0.134, '4K': 0.24 },
     GOOGLE,
   ),
+
+  // Gemini Omni Flash: $12 per 1M video output tokens at 1,931 / 5,792 / 8,688 / 17,376 tokens
+  // per second for 360p / 720p / 1080p / 4K, i.e. $0.023 / $0.070 / $0.104 / $0.209 a second.
+  // Rounded up to cover the input ($1.50/1M) and thinking ($9/1M) tokens, not metered apart.
+  [priceKey('google', 'gemini-omni-1.2-flash')]: video(
+    { '360p': 0.025, '720p': 0.075, '1080p': 0.11, '4k': 0.22 },
+    GOOGLE_OMNI,
+    { note: 'Derived from the per-token price; rounded up (see pricing.ts).' },
+  ),
+  // Gemini TTS: priced at the rate from 2027-01-01 ($18 / $12 per 1M audio tokens, "$0.0045 /
+  // $0.003 per 10s audio"), rounded up to cover the text input. Half that through 2026-12-31.
+  [priceKey('google', 'gemini-3.8-flash-tts')]: speech({ perMinute: 0.03 }, GOOGLE, {
+    note: '$0.027/min of audio from 2027-01-01, plus $1/1M text input tokens.',
+  }),
+  [priceKey('google', 'gemini-3.8-flash-lite-tts')]: speech({ perMinute: 0.02 }, GOOGLE, {
+    note: '$0.018/min of audio from 2027-01-01, plus $1/1M text input tokens.',
+  }),
+
+  [priceKey('openai', 'gpt-image-2')]: GPT_IMAGE_2,
+  [priceKey('openai', 'gpt-image-2.5-sunburst')]: GPT_IMAGE_2_5,
+  [priceKey('openai', 'gpt-image-2.5-flare')]: GPT_IMAGE_2_5,
+  [priceKey('openai', 'gpt-image-2.6-sunburst')]: GPT_IMAGE_2_6,
+  [priceKey('openai', 'gpt-image-2.6-flare')]: GPT_IMAGE_2_6,
+
+  // ElevenLabs API: the same dollar price per 1,000 characters on every plan.
+  [priceKey('elevenlabs', 'eleven_v4')]: speech({ per1kChars: 0.08 }, ELEVENLABS),
+  [priceKey('elevenlabs', 'eleven_v4_turbo')]: speech({ per1kChars: 0.04 }, ELEVENLABS),
+  [priceKey('elevenlabs', 'eleven_v3')]: speech({ per1kChars: 0.08 }, ELEVENLABS),
+  [priceKey('elevenlabs', 'eleven_v3_conversational')]: speech({ per1kChars: 0.04 }, ELEVENLABS),
+  [priceKey('elevenlabs', 'eleven_multilingual_v2')]: speech({ per1kChars: 0.08 }, ELEVENLABS),
+  [priceKey('elevenlabs', 'eleven_flash_v2_5')]: speech({ per1kChars: 0.04 }, ELEVENLABS),
+
+  // Runway: 1 credit = $0.01. The settled cost uses the credits the task reports.
+  [priceKey('runway', 'gen4.5')]: video({ '*': 0.12 }, RUNWAY, { note: '12 credits/s.' }),
+  [priceKey('runway', 'gen4_turbo')]: video({ '*': 0.05 }, RUNWAY, {
+    note: '5 credits/s; image to video only.',
+  }),
 
   [priceKey('openai-compatible', 'gpt-6.2-sol')]: tokens(2, 10, OPENAI, { note: OPENAI_LONG_NOTE }),
   [priceKey('openai-compatible', 'gpt-6.1-terra')]: tokens(1, 5, OPENAI, {
@@ -181,23 +317,94 @@ function tokenCost(price: TokenPrice, usage: Usage): number {
 }
 
 export interface ImageCost {
-  estimateCost(request: ImageRequest): number | null;
-  actualCost(usage: { images: number; resolution: ImageResolution }): number | null;
+  /** Estimate for `request.n` images at `tier` (the resolution when left out). */
+  estimateCost(request: ImageRequest, tier?: string): number | null;
+  actualCost(usage: {
+    images: number;
+    resolution?: ImageResolution;
+    tier?: string;
+    tokens?: { textInput: number; imageInput: number; output: number };
+  }): number | null;
 }
 
 export const DEFAULT_IMAGE_RESOLUTION: ImageResolution = '1K';
 
+/** The price for `tier`, or the `*` entry, or null. */
+function tierPrice(table: Record<string, number>, tier: string): number | null {
+  return table[tier] ?? table['*'] ?? null;
+}
+
 export function imageCost(price: PriceEntry | undefined): ImageCost {
-  const perImage = (resolution: ImageResolution): number | null =>
-    price?.kind === 'image' ? (price.perImage[resolution] ?? null) : null;
+  const imagePrice = price?.kind === 'image' ? price : undefined;
+  const perImage = (tier: string): number | null =>
+    imagePrice ? tierPrice(imagePrice.perImage, tier) : null;
   return {
-    estimateCost: (request) => {
-      const each = perImage(request.size.resolution ?? DEFAULT_IMAGE_RESOLUTION);
-      return each === null ? null : each * request.n;
+    estimateCost: (request, tier) => {
+      const each = perImage(tier ?? request.size.resolution ?? DEFAULT_IMAGE_RESOLUTION);
+      if (each === null) return null;
+      const usage = imagePrice?.usageTokens;
+      if (!usage) return each * request.n;
+      // Token-billed: a margin on the table, plus the prompt at the text input rate.
+      const prompt =
+        (Math.ceil(request.prompt.length / CHARS_PER_TOKEN) * usage.textInputPerMTok) / 1e6;
+      return (each * 1.25 + prompt) * request.n;
     },
-    actualCost: ({ images, resolution }) => {
-      const each = perImage(resolution);
+    actualCost: ({ images, resolution, tier, tokens }) => {
+      const usage = imagePrice?.usageTokens;
+      if (usage && tokens) {
+        return (
+          (tokens.textInput * usage.textInputPerMTok +
+            tokens.imageInput * usage.imageInputPerMTok +
+            tokens.output * usage.outputPerMTok) /
+          1e6
+        );
+      }
+      const each = perImage(tier ?? resolution ?? DEFAULT_IMAGE_RESOLUTION);
       return each === null ? null : each * images;
     },
+  };
+}
+
+export interface VideoCost {
+  estimateCost(request: Pick<VideoRequest, 'durationSeconds' | 'resolution'>): number | null;
+  /** Cost of `seconds` of video at `resolution`; the minimum applies. */
+  actualCost(usage: { seconds: number; resolution?: string }): number | null;
+}
+
+export function videoCost(price: PriceEntry | undefined): VideoCost {
+  const videoPrice = price?.kind === 'video' ? price : undefined;
+  const cost = (seconds: number, resolution: string | undefined): number | null => {
+    if (!videoPrice) return null;
+    const each = tierPrice(videoPrice.perSecond, resolution ?? '*');
+    if (each === null) return null;
+    return Math.max(each * seconds, videoPrice.minimumUsd ?? 0);
+  };
+  return {
+    estimateCost: (request) => cost(request.durationSeconds, request.resolution),
+    actualCost: ({ seconds, resolution }) => cost(seconds, resolution),
+  };
+}
+
+// Speech billed per minute is estimated from the text at a slow speaking rate, so the estimate
+// runs high: 8 characters a second (conversational speech is closer to 14).
+const SPEECH_CHARS_PER_SECOND = 8;
+
+export interface SpeechCost {
+  estimateCost(request: Pick<SpeechRequest, 'text'>): number | null;
+  /** From the characters sent, or the audio's duration when the price is per minute. */
+  actualCost(usage: { characters: number; durationSeconds?: number }): number | null;
+}
+
+export function speechCost(price: PriceEntry | undefined): SpeechCost {
+  const speechPrice = price?.kind === 'speech' ? price : undefined;
+  const byChars = (characters: number): number | null =>
+    speechPrice?.per1kChars !== undefined ? (characters / 1000) * speechPrice.per1kChars : null;
+  const byMinutes = (seconds: number): number | null =>
+    speechPrice?.perMinute !== undefined ? (seconds / 60) * speechPrice.perMinute : null;
+  return {
+    estimateCost: ({ text }) =>
+      byChars(text.length) ?? byMinutes(text.length / SPEECH_CHARS_PER_SECOND),
+    actualCost: ({ characters, durationSeconds }) =>
+      byChars(characters) ?? byMinutes(durationSeconds ?? characters / SPEECH_CHARS_PER_SECOND),
   };
 }

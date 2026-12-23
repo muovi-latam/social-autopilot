@@ -1,15 +1,22 @@
 // Test doubles: a scripted fetch (no network), a recording budget and an instant clock.
+import { Buffer } from 'node:buffer';
 import type { Budget, CostRecord, Reservation, ReserveResult } from '../budget.js';
 import type { Clock } from '../metered.js';
 import type { FetchLike } from '../types.js';
 
 export interface RecordedRequest {
   url: string;
+  method: string;
   headers: Record<string, string>;
+  /** The JSON body, or {} when the request had none. */
   body: Record<string, unknown>;
 }
 
-type Scripted =
+/**
+ * One scripted answer. A JSON body is sent as application/json; a Uint8Array body is sent as is,
+ * with the content type from `headers` (media downloads, audio).
+ */
+export type Scripted =
   | { status: number; body: unknown; headers?: Record<string, string> }
   | ((signal: AbortSignal) => Promise<Response>);
 
@@ -19,12 +26,21 @@ export function scriptedFetch(...script: Scripted[]) {
   const fetch: FetchLike = async (url, init) => {
     requests.push({
       url,
+      method: init.method ?? 'GET',
       headers: Object.fromEntries(new Headers(init.headers).entries()),
-      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+      body:
+        init.body === undefined || init.body === null
+          ? {}
+          : (JSON.parse(String(init.body)) as Record<string, unknown>),
     });
     const next = script.shift();
     if (!next) throw new Error(`scriptedFetch: unexpected request #${requests.length} to ${url}`);
     if (typeof next === 'function') return next(init.signal as AbortSignal);
+    if (next.body instanceof Uint8Array) {
+      return new Response(next.body, { status: next.status, headers: next.headers });
+    }
+    if (next.body === null)
+      return new Response(null, { status: next.status, headers: next.headers });
     return new Response(typeof next.body === 'string' ? next.body : JSON.stringify(next.body), {
       status: next.status,
       headers: { 'content-type': 'application/json', ...next.headers },
@@ -78,3 +94,29 @@ export function need<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('expected a value');
   return value;
 }
+
+/** Bytes that stand in for a media file. */
+export const fakeBytes = (size: number, fill = 7) => new Uint8Array(size).fill(fill);
+
+/** A minimal PCM WAV (mono, 16-bit) of `seconds` at `rate` Hz, base64-encoded. */
+export function wavBase64(seconds: number, rate = 24_000): string {
+  const dataBytes = Math.round(seconds * rate * 2);
+  const buf = Buffer.alloc(44 + dataBytes);
+  buf.write('RIFF', 0, 'ascii');
+  buf.writeUInt32LE(36 + dataBytes, 4);
+  buf.write('WAVE', 8, 'ascii');
+  buf.write('fmt ', 12, 'ascii');
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36, 'ascii');
+  buf.writeUInt32LE(dataBytes, 40);
+  return buf.toString('base64');
+}
+
+/** The event types in order, e.g. ['reserve', 'settle']. */
+export const eventTypes = (events: BudgetEvent[]) => events.map((e) => e.type);

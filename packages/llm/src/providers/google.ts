@@ -24,8 +24,8 @@ import { postJson } from '../http.js';
 import { DEFAULT_RETRY, meteredCall, systemClock } from '../metered.js';
 import { DEFAULT_IMAGE_RESOLUTION, imageCost } from '../pricing.js';
 import type {
+  ImageGenerator,
   ImageInput,
-  ImageModel,
   ImageRequest,
   ImageResult,
   Message,
@@ -231,7 +231,7 @@ export function parseTextResponse(raw: unknown, configuredModel: string): Parsed
  * and settled on its own (under the `render` cost step), so a failure part-way leaves the images
  * already made correctly paid for. The call then throws; earlier images are not returned.
  */
-export function createGoogleImageModel(options: AdapterOptions): ImageModel {
+export function createGoogleImageModel(options: AdapterOptions): ImageGenerator {
   const apiKey = requireKey(options);
   const url = endpoint(options);
   const fetch = options.fetch ?? defaultFetch;
@@ -284,10 +284,12 @@ export function createGoogleImageModel(options: AdapterOptions): ImageModel {
       }
 
       return {
+        kind: 'generated',
         images,
         ...(texts.length > 0 ? { text: texts.join('\n') } : {}),
         model,
         costUsd: total,
+        label: { aiGenerated: true, provider: 'google', model },
       };
     },
   };

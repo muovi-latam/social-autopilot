@@ -6,7 +6,9 @@ import {
   imageCost,
   mergePrices,
   priceKey,
+  speechCost,
   textCost,
+  videoCost,
 } from '../pricing.js';
 import type { TextRequest } from '../types.js';
 
@@ -84,3 +86,43 @@ describe('parseRetryAfter', () => {
     expect(parseRetryAfter(headers({ 'retry-after': 'soon' }))).toBeUndefined();
   });
 });
+
+describe('media prices', () => {
+  it('every default media price names its source and check date', () => {
+    for (const [key, entry] of Object.entries(DEFAULT_PRICES)) {
+      expect(entry.source, key).toMatch(/^https:\/\//);
+      expect(entry.checked, key).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+
+  it('prices video per second by resolution', () => {
+    const omni = videoCost(DEFAULT_PRICES[priceKey('google', 'gemini-omni-1.2-flash')]);
+    expect(omni.estimateCost({ durationSeconds: 8, resolution: '1080p' })).toBeCloseTo(0.88, 10);
+    expect(omni.actualCost({ seconds: 4, resolution: '360p' })).toBeCloseTo(0.1, 10);
+    expect(videoCost(undefined).estimateCost({ durationSeconds: 5 })).toBeNull();
+  });
+
+  it('prices OpenAI images by quality and size, estimating at least the table price', () => {
+    const cost = imageCost(DEFAULT_PRICES[priceKey('openai', 'gpt-image-2')]);
+    const request = { prompt: 'x', size: { aspectRatio: '1:1' }, n: 1, deadlineMs: 1 };
+    const low = cost.estimateCost(request, 'low/1024x1024');
+    const high = cost.estimateCost(request, 'high/1024x1024');
+    expect(low).not.toBeNull();
+    expect(need(high)).toBeGreaterThan(need(low));
+  });
+
+  it('prices speech per 1k characters or per minute, the per-minute estimate on the high side', () => {
+    const eleven = speechCost(DEFAULT_PRICES[priceKey('elevenlabs', 'eleven_v4')]);
+    expect(eleven.estimateCost({ text: 'a'.repeat(2000) })).toBeCloseTo(0.16, 10);
+    const gemini = speechCost(DEFAULT_PRICES[priceKey('google', 'gemini-3.8-flash-tts')]);
+    const text = 'a'.repeat(600);
+    // 600 characters read at a normal pace take about 40 s; the estimate assumes faster speech.
+    expect(need(gemini.estimateCost({ text }))).toBeGreaterThanOrEqual(0.03 * (40 / 60));
+    expect(gemini.actualCost({ characters: 600, durationSeconds: 30 })).toBeCloseTo(0.015, 10);
+  });
+});
+
+function need<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('expected a value');
+  return value;
+}

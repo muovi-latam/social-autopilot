@@ -96,3 +96,15 @@ export async function meteredText(
   });
   return { ...result, costUsd: usd };
 }
+
+/** The options a job-based (async) media model needs, from the adapter options. */
+export function jobModelOptions(options: AdapterOptions) {
+  return {
+    step: options.step,
+    budget: options.budget,
+    price: options.price,
+    fetch: options.fetch ?? defaultFetch,
+    ...(options.retry ? { retry: options.retry } : {}),
+    ...(options.clock ? { clock: options.clock } : {}),
+  };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ModelConfigError, NotImplementedError } from '../errors.js';
+import { ModelConfigError } from '../errors.js';
 import { createModels, createStepModels, parseModelsConfig } from '../config.js';
 import { recordingBudget, need, scriptedFetch } from './helpers.js';
 
@@ -101,7 +101,7 @@ describe('models config', () => {
     expect(createModels(parseModelsConfig(priced), { budget, env }).draft.model).toBe('llama3.3');
   });
 
-  it('requires apiKeyEnv for hosted providers and only google for images', () => {
+  it('requires apiKeyEnv for hosted providers and refuses a provider a step does not support', () => {
     const noKey = structuredClone(base);
     delete (noKey.steps.plan as Partial<typeof noKey.steps.plan>).apiKeyEnv;
     expect(() => parseModelsConfig(noKey)).toThrow(/steps\.plan\.apiKeyEnv/);
@@ -119,11 +119,11 @@ describe('models config', () => {
       },
     };
     expect(() => createModels(parseModelsConfig(wrongImage), { budget, env })).toThrow(
-      /only the google provider/,
+      /steps\.image\.provider/,
     );
   });
 
-  it('gives the voice step a stub that fails clearly', async () => {
+  it('refuses a voice model with no speech price, naming the step', () => {
     const { budget } = recordingBudget();
     const config = {
       ...base,
@@ -132,9 +132,10 @@ describe('models config', () => {
         voice: { provider: 'google', model: 'gemini-tts', apiKeyEnv: 'GEMINI_API_KEY' },
       },
     };
-    const models = createModels(parseModelsConfig(config), { budget, env });
-    await expect(
-      need(models.voice).generate({ text: 'hola', voice: 'Kore', deadlineMs: 1000 }),
-    ).rejects.toBeInstanceOf(NotImplementedError);
+    const { models, problems } = createStepModels(parseModelsConfig(config), { budget, env });
+    expect(models.voice).toBeUndefined();
+    expect(problems.voice).toEqual([
+      'google/gemini-tts has no speech price, so its cost would be unknown; add it under prices (0 for a local model)',
+    ]);
   });
 });

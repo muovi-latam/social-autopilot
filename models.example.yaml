@@ -11,11 +11,17 @@
 # (apiKeyEnv), and the server reads it from the environment (.env). A config that contains an
 # apiKey, key, token or secret field is refused.
 #
-# Providers: anthropic, google, openai-compatible (OpenAI, OpenRouter, Ollama or any server
-# with a /chat/completions endpoint; set baseURL). Every paid step needs a price: the built-in
-# table is in packages/llm/src/pricing.ts; add or replace entries under `prices`.
+# Text providers (plan, draft, check): anthropic, google, openai-compatible (OpenAI, OpenRouter,
+# Ollama or any server with a /chat/completions endpoint; set baseURL).
+# Media providers: image: google, openai, fal, replicate, http, none; video: google, fal,
+# replicate, runway, http, none; voice: google, elevenlabs, http, none. `http` describes any
+# other API here (see the example below); `none` turns generation off for the step, and the
+# drafting falls back to the media library.
 #
-# Images and voice are recorded in the budget under the `render` step.
+# Every paid step needs a price: the built-in table is in packages/llm/src/pricing.ts; add or
+# replace entries under `prices` (an http step can carry its own `price`). Images, video and
+# voice are recorded in the budget under the `render` step. Generated media is labelled as AI
+# generated, with the provider and model.
 
 steps:
   # Planning the week: the strongest model of the set.
@@ -37,8 +43,7 @@ steps:
     provider: google
     model: gemini-nano-banana-3
     apiKeyEnv: GEMINI_API_KEY
-  # voice: speech has an interface but no adapter yet; configuring it gives a step that fails
-  # clearly when called.
+  # video and voice are off unless configured; see the examples below.
 
   # A local model through Ollama instead (no key; price it at 0 below):
   # draft:
@@ -53,7 +58,133 @@ steps:
   #   model: gpt-6-luna
   #   apiKeyEnv: OPENAI_API_KEY
 
+  # ---------------------------------------------------------------------------------------------
+  # Media examples. Each block replaces the step of the same name; uncomment one per step.
+  # (packages/llm tests check that every block below is a valid step.)
+
+  # example: openai-image
+  # image:
+  #   provider: openai
+  #   model: gpt-image-2
+  #   apiKeyEnv: OPENAI_API_KEY
+  #   quality: medium          # low | medium | high (gpt-image-2.5/2.6 also xhigh | max)
+
+  # example: fal-image
+  # image:
+  #   provider: fal
+  #   model: fal-ai/flux/dev   # any fal model id; its price goes under prices (fal/<model>)
+  #   apiKeyEnv: FAL_KEY
+  #   params: { num_inference_steps: 28 }
+  #   aspectRatioField: false  # this model takes image_size, not aspect_ratio
+  #   resultPath: images
+
+  # example: replicate-image
+  # image:
+  #   provider: replicate
+  #   model: black-forest-labs/flux-schnell   # owner/name, or owner/name:version
+  #   apiKeyEnv: REPLICATE_API_TOKEN
+
+  # example: none-image
+  # image:
+  #   provider: none
+  #   reason: use the photos in the media library
+
+  # example: google-video
+  # video:
+  #   provider: google
+  #   model: gemini-omni-1.2-flash   # 16:9 or 9:16, 3-15 s, 360p/720p/1080p/4k
+  #   apiKeyEnv: GEMINI_API_KEY
+
+  # example: runway-video
+  # video:
+  #   provider: runway
+  #   model: gen4.5            # gen4_turbo needs a first-frame image
+  #   apiKeyEnv: RUNWAYML_API_SECRET
+
+  # example: fal-video
+  # video:
+  #   provider: fal
+  #   model: fal-ai/example-video/text-to-video
+  #   apiKeyEnv: FAL_KEY
+  #   durationAsString: true   # some fal models want "5" rather than 5
+
+  # example: replicate-video
+  # video:
+  #   provider: replicate
+  #   model: example-owner/example-video
+  #   apiKeyEnv: REPLICATE_API_TOKEN
+
+  # example: elevenlabs-voice
+  # voice:
+  #   provider: elevenlabs
+  #   model: eleven_v4
+  #   apiKeyEnv: ELEVENLABS_API_KEY
+  #   outputFormat: mp3_44100_128
+
+  # example: google-voice
+  # voice:
+  #   provider: google
+  #   model: gemini-3.8-flash-tts
+  #   apiKeyEnv: GEMINI_API_KEY
+
+  # A fictional service, to show the generic adapter. Secret header values come from the
+  # environment as { env: NAME }; a literal secret here is refused. Template fields: image
+  # {{prompt}} {{aspectRatio}} {{resolution}} {{referenceImage}}; video adds {{durationSeconds}};
+  # voice {{text}} {{voice}} {{format}}; poll and cancel URLs {{jobId}}. Result paths are plain
+  # dot/bracket paths (data.items[0].url). Files are downloaded over https only, from the
+  # request's and poll's hosts or `downloadHosts`, with a size cap and a content-type check.
+  # example: http-image
+  # image:
+  #   provider: http
+  #   model: example-render-v2
+  #   request:
+  #     method: POST
+  #     url: https://api.render.example.com/v2/jobs
+  #     headers:
+  #       authorization: { env: EXAMPLE_RENDER_KEY, prefix: 'Bearer ' }
+  #     body:
+  #       input: { prompt: '{{prompt}}', ratio: '{{aspectRatio}}' }
+  #   poll:
+  #     url: https://api.render.example.com/v2/jobs/{{jobId}}
+  #     jobIdPath: job.id
+  #     statusPath: job.state
+  #     doneValues: [done]
+  #     failedValues: [error]
+  #     refusedValues: [rejected]
+  #     errorPath: job.reason
+  #     cancel: { method: DELETE, url: 'https://api.render.example.com/v2/jobs/{{jobId}}' }
+  #   result:
+  #     path: result.files[0].url
+  #     as: url                # url | base64 | bytes (the answer is the file itself)
+  #   downloadHosts: [cdn.render.example.com]
+  #   contentPolicyCodes: [prompt_blocked]
+  #   price:
+  #     kind: image
+  #     perImage: { '*': 0.02 }
+  #     source: https://render.example.com/pricing
+  #     checked: '2026-12-23'
+
 # prices:
+#   fal/fal-ai/flux/dev:
+#     kind: image
+#     perImage: { '*': 0.03 }   # $0.025 per megapixel; 1024x1024 rounded up
+#     source: https://fal.ai/models/fal-ai/flux/dev/llms.txt
+#     checked: '2026-12-23'
+#   replicate/black-forest-labs/flux-schnell:
+#     kind: image
+#     perImage: { '*': 0.003 }  # $3 per 1,000 output images
+#     source: https://replicate.com/black-forest-labs/flux-schnell
+#     checked: '2026-12-23'
+#   fal/fal-ai/example-video/text-to-video:
+#     kind: video
+#     perSecond: { '*': 0.1 }
+#     source: the model's page on fal.ai
+#     checked: '2026-12-23'
+#   replicate/example-owner/example-video:
+#     kind: video
+#     perSecond: { '*': 0.1 }
+#     source: the model's page on replicate.com
+#     checked: '2026-12-23'
 #   openai-compatible/llama3.3:
 #     kind: tokens
 #     inputPerMTok: 0

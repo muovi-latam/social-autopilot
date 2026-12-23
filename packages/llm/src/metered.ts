@@ -1,4 +1,10 @@
-import { type Budget, COST_STEP, type CostRecord, type Reservation } from './budget.js';
+import {
+  type Budget,
+  COST_STEP,
+  type CostRecord,
+  type CostUnit,
+  type Reservation,
+} from './budget.js';
 import {
   BudgetRefusedError,
   DeadlineError,
@@ -48,7 +54,7 @@ export const systemClock: Clock = {
 /** A call's measured usage and cost; null `usd` means the model is unpriced. */
 export interface MeasuredCost {
   units: number;
-  unit: CostRecord['unit'];
+  unit: CostUnit;
   usd: number | null;
 }
 
@@ -78,22 +84,9 @@ export async function meteredCall<T>(
   options: MeteredCallOptions<T>,
 ): Promise<{ result: T; usd: number }> {
   const { budget, clock, provider, model } = options;
-  if (options.estimateUsd === null) throw new UnpricedModelError(provider, model);
-  const step = COST_STEP[options.step];
-  const reserved = await budget.reserve({
-    step,
-    estimateUsd: options.estimateUsd,
-    provider,
-    model,
-  });
-  if (!reserved.ok) throw new BudgetRefusedError(provider, step, reserved.reason, reserved.message);
-  const reservation: Reservation = {
-    reservationId: reserved.reservationId,
-    step,
-    estimateUsd: options.estimateUsd,
-  };
+  const reservation = await reserveOrRefuse(options);
   const record = (measured: MeasuredCost): CostRecord => ({
-    step,
+    step: reservation.step,
     provider,
     model,
     units: measured.units,
@@ -122,16 +115,7 @@ export async function meteredCall<T>(
       await budget.settle(reservation, record(failureCost));
       throw error;
     }
-    try {
-      await budget.release(reservation);
-    } catch (releaseError) {
-      throw new AggregateError(
-        [error, releaseError],
-        `${provider}: call failed and its budget reservation could not be released`,
-        { cause: releaseError },
-      );
-    }
-    throw error;
+    return releaseAndThrow(budget, reservation, error, provider);
   }
   clearTimeout(timer);
   const cost = record(options.costOf(result));
@@ -139,11 +123,55 @@ export async function meteredCall<T>(
   return { result, usd: cost.usd };
 }
 
-async function withRetry<T>(
+/**
+ * The first half of every paid call: refuses an unpriced model, then reserves the estimate.
+ * Throws UnpricedModelError or BudgetRefusedError; nothing reaches the network before this.
+ */
+export async function reserveOrRefuse(options: {
+  provider: Provider;
+  model: string;
+  step: ModelStep;
+  budget: Budget;
+  estimateUsd: number | null;
+}): Promise<Reservation> {
+  const { budget, provider, model } = options;
+  if (options.estimateUsd === null) throw new UnpricedModelError(provider, model);
+  const step = COST_STEP[options.step];
+  const reserved = await budget.reserve({
+    step,
+    estimateUsd: options.estimateUsd,
+    provider,
+    model,
+  });
+  if (!reserved.ok) throw new BudgetRefusedError(provider, step, reserved.reason, reserved.message);
+  return { reservationId: reserved.reservationId, step, estimateUsd: options.estimateUsd };
+}
+
+/** Releases the reservation after a failed call and rethrows the failure. */
+export async function releaseAndThrow(
+  budget: Budget,
+  reservation: Reservation,
+  error: unknown,
+  provider: Provider,
+): Promise<never> {
+  try {
+    await budget.release(reservation);
+  } catch (releaseError) {
+    throw new AggregateError(
+      [error, releaseError],
+      `${provider}: call failed and its budget reservation could not be released`,
+      { cause: releaseError },
+    );
+  }
+  throw error;
+}
+
+/** Runs `attempt`, retrying rate-limit and server errors with backoff inside the deadline. */
+export async function withRetry<T>(
   attempt: (signal: AbortSignal) => Promise<T>,
   signal: AbortSignal,
   deadlineAt: number,
-  options: Pick<MeteredCallOptions<T>, 'retry' | 'clock' | 'provider'>,
+  options: { retry: RetryPolicy; clock: Clock; provider: Provider },
 ): Promise<T> {
   const { retry, clock, provider } = options;
   for (let n = 0; ; n++) {
