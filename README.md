@@ -41,6 +41,7 @@ Small and mid-sized businesses and product teams that want a steady, useful soci
 |---|---|
 | `packages/core` | Domain types, zod schemas, the brand-kit format and `checkRules`. No I/O, except the brand-kit loader exported from `@social-autopilot/core/node`. |
 | `packages/sources` | Source plugins (repository, RSS/Atom feeds, team notes) and `runSource`, the wrapper that applies the secret scanner, PII guard and length caps to every signal. See its [README](packages/sources/README.md). |
+| `packages/llm` | One interface for text (with tool calling), image, video and speech models; `fetch`-only adapters for Anthropic, Google Gemini and any OpenAI-compatible endpoint; the price table, the budget hook every paid call goes through, step routing from `models.example.yaml` and `dataBlock` for untrusted text. |
 | `apps/server` | Fastify HTTP API (`src/index.ts`), the pg-boss worker (`src/worker.ts`) and the Postgres migrations (`src/db/migrations`). |
 | `apps/web` | Vite + React + Tailwind web app (the calendar). |
 | `brands/example` | A fictional brand kit (Acme Plumbing) to copy from. |

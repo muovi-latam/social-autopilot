@@ -1,0 +1,55 @@
+# Which model serves each step. Copy to models.yaml and change freely.
+#
+# API keys never go in this file: each step names the environment variable that holds its key
+# (apiKeyEnv), and the server reads it from the environment (.env). A config that contains an
+# apiKey, key, token or secret field is refused.
+#
+# Providers: anthropic, google, openai-compatible (OpenAI, OpenRouter, Ollama or any server
+# with a /chat/completions endpoint; set baseURL). Every paid step needs a price: the built-in
+# table is in packages/llm/src/pricing.ts; add or replace entries under `prices`.
+#
+# Images and voice are recorded in the budget under the `render` step.
+
+steps:
+  # Planning the week: the strongest model of the set.
+  plan:
+    provider: anthropic
+    model: claude-sonnet-5-6
+    apiKeyEnv: ANTHROPIC_API_KEY
+  # Drafts: many calls, so a cheap model.
+  draft:
+    provider: anthropic
+    model: claude-haiku-5-5
+    apiKeyEnv: ANTHROPIC_API_KEY
+  # Checks: a different provider from the drafts, so a draft is not judged by its own model.
+  check:
+    provider: google
+    model: gemini-3.1-flash-lite
+    apiKeyEnv: GEMINI_API_KEY
+  image:
+    provider: google
+    model: gemini-nano-banana-3
+    apiKeyEnv: GEMINI_API_KEY
+  # voice: speech has an interface but no adapter yet; configuring it gives a step that fails
+  # clearly when called.
+
+  # A local model through Ollama instead (no key; price it at 0 below):
+  # draft:
+  #   provider: openai-compatible
+  #   model: llama3.3
+  #   baseURL: http://localhost:11434/v1
+  #   maxTokensField: max_tokens
+
+  # OpenAI itself:
+  # draft:
+  #   provider: openai-compatible
+  #   model: gpt-6-luna
+  #   apiKeyEnv: OPENAI_API_KEY
+
+# prices:
+#   openai-compatible/llama3.3:
+#     kind: tokens
+#     inputPerMTok: 0
+#     outputPerMTok: 0
+#     source: local model, no charge
+#     checked: '2026-12-23'
