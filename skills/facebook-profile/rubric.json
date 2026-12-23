@@ -1,0 +1,68 @@
+{
+  "version": "1.0",
+  "platform": "facebook",
+  "total": 100,
+  "note": "Score honestly: a generous score helps nobody. Method adapted from instagram-agent-skill (MIT, Jake Schincariol). Character limits quoted here come from _lib/platforms.json; see its verified flags.",
+  "items": [
+    {
+      "id": "page_name",
+      "points": 10,
+      "full_marks": "The brand name as people know it, nothing added that Facebook's naming rules forbid.",
+      "common_fail": "Keyword stuffing or a different name from the brand's site."
+    },
+    {
+      "id": "profile_cover",
+      "points": 10,
+      "full_marks": "Profile image is the brand mark legible small; cover image says what the brand does, readable on the mobile crop.",
+      "common_fail": "A cover with text cut off on mobile, or an old campaign."
+    },
+    {
+      "id": "intro",
+      "points": 12,
+      "full_marks": "The intro says who it is for and what changes, in voice.md's words.",
+      "common_fail": "Empty, or a mission statement nobody reads."
+    },
+    {
+      "id": "category_details",
+      "points": 8,
+      "full_marks": "Correct category; hours, area served and website accurate.",
+      "common_fail": "Wrong category or outdated hours."
+    },
+    {
+      "id": "action_button",
+      "points": 10,
+      "full_marks": "One action button that goes where the intro promises, to an official channel.",
+      "common_fail": "'Send message' to an inbox nobody answers."
+    },
+    {
+      "id": "pinned_post",
+      "points": 10,
+      "full_marks": "A pinned post that explains how the brand works or shows its best proof.",
+      "common_fail": "Nothing pinned, or an expired promotion."
+    },
+    {
+      "id": "recent_posts",
+      "points": 12,
+      "full_marks": "Posted in the last seven days, native formats (reels, photos), not only shared links.",
+      "common_fail": "A feed of link shares with no comments."
+    },
+    {
+      "id": "responsiveness",
+      "points": 12,
+      "full_marks": "Messages and comments answered, complaints moved to support publicly and politely.",
+      "common_fail": "Unanswered questions and complaints in view."
+    },
+    {
+      "id": "reviews",
+      "points": 8,
+      "full_marks": "Recommendations or reviews visible and answered, nothing fabricated or incentivised.",
+      "common_fail": "Reviews switched off, or only old ones."
+    },
+    {
+      "id": "consistency",
+      "points": 8,
+      "full_marks": "Name, mark, link and tone match the other platforms.",
+      "common_fail": "A second, abandoned Page with the same name."
+    }
+  ]
+}

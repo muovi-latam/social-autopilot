@@ -1,0 +1,62 @@
+{
+  "version": "1.0",
+  "platform": "x",
+  "total": 100,
+  "note": "Score honestly: a generous score helps nobody. Method adapted from instagram-agent-skill (MIT, Jake Schincariol). Character limits quoted here come from _lib/platforms.json; see its verified flags.",
+  "items": [
+    {
+      "id": "name",
+      "points": 10,
+      "full_marks": "The brand name, optionally with what it does, within 50 characters (help centre).",
+      "common_fail": "Emoji strings or a campaign slogan."
+    },
+    {
+      "id": "handle",
+      "points": 6,
+      "full_marks": "Short, sayable, consistent with other platforms.",
+      "common_fail": "Numbers or underscores that differ elsewhere."
+    },
+    {
+      "id": "bio",
+      "points": 16,
+      "full_marks": "Within 160 characters (help centre): who it is for, what changes, one proof, in voice.md's words.",
+      "common_fail": "A list of hashtags, or 'Official account'."
+    },
+    {
+      "id": "link",
+      "points": 8,
+      "full_marks": "One link that keeps the bio's promise.",
+      "common_fail": "A link page with ten options, or no link."
+    },
+    {
+      "id": "header_photo",
+      "points": 8,
+      "full_marks": "Header says what the brand does at a glance; profile image is the brand mark legible small.",
+      "common_fail": "Default header, or a blurry logo."
+    },
+    {
+      "id": "pinned_post",
+      "points": 14,
+      "full_marks": "A pinned post or thread that shows the account's best value, still current.",
+      "common_fail": "Nothing pinned, or an old announcement."
+    },
+    {
+      "id": "recent_activity",
+      "points": 14,
+      "full_marks": "Posts or replies in the last few days, original posts, not only reposts.",
+      "common_fail": "Months of silence, or only automated posts."
+    },
+    {
+      "id": "replies",
+      "points": 12,
+      "full_marks": "Replies to mentions and questions are visible and useful.",
+      "common_fail": "Questions left unanswered under the brand's own posts."
+    },
+    {
+      "id": "consistency",
+      "points": 12,
+      "full_marks": "Tone and topics match voice.md and the other platforms.",
+      "common_fail": "A different voice from every other channel."
+    }
+  ]
+}

@@ -1,0 +1,1088 @@
+{
+  "version": "1.0",
+  "note": "Generic stock-phrasing lexicon for humanize.py and detect.py, English and Spanish, with no brand content. The invisible and typographic lists follow instagram-agent-skill (MIT, Jake Schincariol). Entries carry a lang (en, es, any); the scripts use the language of the brand's audience in audiences.yaml, or --lang. Edit it: if your brand uses a word listed here, remove it. The brand's own banned words live in rules.yaml, not here.",
+  "invisible": [
+    {
+      "cp": "U+200B",
+      "name": "ZERO WIDTH SPACE",
+      "action": "delete"
+    },
+    {
+      "cp": "U+200C",
+      "name": "ZERO WIDTH NON-JOINER",
+      "action": "delete"
+    },
+    {
+      "cp": "U+200D",
+      "name": "ZERO WIDTH JOINER",
+      "action": "delete"
+    },
+    {
+      "cp": "U+2060",
+      "name": "WORD JOINER",
+      "action": "delete"
+    },
+    {
+      "cp": "U+FEFF",
+      "name": "ZERO WIDTH NO-BREAK SPACE / BOM",
+      "action": "delete"
+    },
+    {
+      "cp": "U+00AD",
+      "name": "SOFT HYPHEN",
+      "action": "delete"
+    },
+    {
+      "cp": "U+180E",
+      "name": "MONGOLIAN VOWEL SEPARATOR",
+      "action": "delete"
+    },
+    {
+      "cp": "U+061C",
+      "name": "ARABIC LETTER MARK",
+      "action": "delete"
+    },
+    {
+      "cp": "U+200E",
+      "name": "LEFT-TO-RIGHT MARK",
+      "action": "delete"
+    },
+    {
+      "cp": "U+200F",
+      "name": "RIGHT-TO-LEFT MARK",
+      "action": "delete"
+    },
+    {
+      "cp": "U+E0000-U+E007F",
+      "name": "TAG CHARACTERS (invisible ASCII smuggling)",
+      "action": "delete"
+    },
+    {
+      "cp": "U+00A0",
+      "name": "NO-BREAK SPACE",
+      "action": "space"
+    },
+    {
+      "cp": "U+202F",
+      "name": "NARROW NO-BREAK SPACE",
+      "action": "space"
+    },
+    {
+      "cp": "U+2009",
+      "name": "THIN SPACE",
+      "action": "space"
+    },
+    {
+      "cp": "U+2007",
+      "name": "FIGURE SPACE",
+      "action": "space"
+    },
+    {
+      "cp": "U+2003",
+      "name": "EM SPACE",
+      "action": "space"
+    },
+    {
+      "cp": "U+2002",
+      "name": "EN SPACE",
+      "action": "space"
+    },
+    {
+      "cp": "U+2063",
+      "name": "INVISIBLE SEPARATOR",
+      "action": "delete"
+    }
+  ],
+  "typographic": [
+    {
+      "from": "—",
+      "name": "EM DASH",
+      "to": ", "
+    },
+    {
+      "from": "–",
+      "name": "EN DASH",
+      "to": "-"
+    },
+    {
+      "from": "‘",
+      "name": "LEFT SINGLE QUOTE",
+      "to": "'"
+    },
+    {
+      "from": "’",
+      "name": "RIGHT SINGLE QUOTE",
+      "to": "'"
+    },
+    {
+      "from": "“",
+      "name": "LEFT DOUBLE QUOTE",
+      "to": "\""
+    },
+    {
+      "from": "”",
+      "name": "RIGHT DOUBLE QUOTE",
+      "to": "\""
+    },
+    {
+      "from": "…",
+      "name": "HORIZONTAL ELLIPSIS",
+      "to": "..."
+    },
+    {
+      "from": "′",
+      "name": "PRIME",
+      "to": "'"
+    },
+    {
+      "from": "·",
+      "name": "MIDDLE DOT",
+      "to": "-"
+    },
+    {
+      "from": "•",
+      "name": "BULLET",
+      "to": "-"
+    },
+    {
+      "from": "→",
+      "name": "RIGHTWARDS ARROW",
+      "to": "->"
+    }
+  ],
+  "words": [
+    {
+      "find": "leverage",
+      "replace": "use",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "leveraging",
+      "replace": "using",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "utilize",
+      "replace": "use",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "utilizing",
+      "replace": "using",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "utilise",
+      "replace": "use",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "delve into",
+      "replace": "look at",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "delve",
+      "replace": "dig",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "unlock",
+      "replace": "get",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "unleash",
+      "replace": "use",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "empower",
+      "replace": "help",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "elevate",
+      "replace": "improve",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "streamline",
+      "replace": "simplify",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "supercharge",
+      "replace": "speed up",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "revolutionize",
+      "replace": "change",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "harness",
+      "replace": "use",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "foster",
+      "replace": "build",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "navigate",
+      "replace": "handle",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "embark on",
+      "replace": "start",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "optimize",
+      "replace": "improve",
+      "lang": "en",
+      "family": "verbs"
+    },
+    {
+      "find": "seamless",
+      "replace": "smooth",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "seamlessly",
+      "replace": "smoothly",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "robust",
+      "replace": "solid",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "cutting-edge",
+      "replace": "new",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "state-of-the-art",
+      "replace": "modern",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "game-changing",
+      "replace": "useful",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "innovative",
+      "replace": "new",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "transformative",
+      "replace": "big",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "holistic",
+      "replace": "whole",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "bespoke",
+      "replace": "custom",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "myriad",
+      "replace": "many",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "plethora of",
+      "replace": "lots of",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "pivotal",
+      "replace": "key",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "crucial",
+      "replace": "important",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "vibrant",
+      "replace": "lively",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "meticulous",
+      "replace": "careful",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "invaluable",
+      "replace": "useful",
+      "lang": "en",
+      "family": "adjectives"
+    },
+    {
+      "find": "tapestry",
+      "replace": "mix",
+      "lang": "en",
+      "family": "nouns"
+    },
+    {
+      "find": "landscape",
+      "replace": "field",
+      "lang": "en",
+      "family": "nouns"
+    },
+    {
+      "find": "realm",
+      "replace": "area",
+      "lang": "en",
+      "family": "nouns"
+    },
+    {
+      "find": "synergy",
+      "replace": "teamwork",
+      "lang": "en",
+      "family": "nouns"
+    },
+    {
+      "find": "journey",
+      "replace": "process",
+      "lang": "en",
+      "family": "nouns"
+    },
+    {
+      "find": "testament",
+      "replace": "proof",
+      "lang": "en",
+      "family": "nouns"
+    },
+    {
+      "find": "game-changer",
+      "replace": "big change",
+      "lang": "en",
+      "family": "nouns"
+    },
+    {
+      "find": "moreover",
+      "replace": "",
+      "lang": "en",
+      "family": "filler"
+    },
+    {
+      "find": "furthermore",
+      "replace": "",
+      "lang": "en",
+      "family": "filler"
+    },
+    {
+      "find": "additionally",
+      "replace": "also",
+      "lang": "en",
+      "family": "filler"
+    },
+    {
+      "find": "ultimately",
+      "replace": "",
+      "lang": "en",
+      "family": "filler"
+    },
+    {
+      "find": "essentially",
+      "replace": "",
+      "lang": "en",
+      "family": "filler"
+    },
+    {
+      "find": "arguably",
+      "replace": "",
+      "lang": "en",
+      "family": "filler"
+    },
+    {
+      "find": "notably",
+      "replace": "",
+      "lang": "en",
+      "family": "filler"
+    },
+    {
+      "find": "indeed",
+      "replace": "",
+      "lang": "en",
+      "family": "filler"
+    },
+    {
+      "find": "potenciar",
+      "replace": "mejorar",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "optimizar",
+      "replace": "mejorar",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "maximizar",
+      "replace": "aprovechar",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "impulsar",
+      "replace": "mejorar",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "revolucionar",
+      "replace": "cambiar",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "brindar",
+      "replace": "dar",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "brindamos",
+      "replace": "damos",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "sumergirse",
+      "replace": "meterse",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "adentrarse",
+      "replace": "entrar",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "desbloquear",
+      "replace": "conseguir",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "empoderar",
+      "replace": "ayudar",
+      "lang": "es",
+      "family": "verbos"
+    },
+    {
+      "find": "innovador",
+      "replace": "nuevo",
+      "lang": "es",
+      "family": "adjetivos"
+    },
+    {
+      "find": "innovadora",
+      "replace": "nueva",
+      "lang": "es",
+      "family": "adjetivos"
+    },
+    {
+      "find": "integral",
+      "replace": "completo",
+      "lang": "es",
+      "family": "adjetivos"
+    },
+    {
+      "find": "vibrante",
+      "replace": "vivo",
+      "lang": "es",
+      "family": "adjetivos"
+    },
+    {
+      "find": "fundamental",
+      "replace": "clave",
+      "lang": "es",
+      "family": "adjetivos"
+    },
+    {
+      "find": "crucial",
+      "replace": "clave",
+      "lang": "es",
+      "family": "adjetivos"
+    },
+    {
+      "find": "disruptivo",
+      "replace": "nuevo",
+      "lang": "es",
+      "family": "adjetivos"
+    },
+    {
+      "find": "excepcional",
+      "replace": "muy bueno",
+      "lang": "es",
+      "family": "adjetivos"
+    },
+    {
+      "find": "inigualable",
+      "replace": "muy bueno",
+      "lang": "es",
+      "family": "adjetivos"
+    },
+    {
+      "find": "asimismo",
+      "replace": "también",
+      "lang": "es",
+      "family": "conectores"
+    },
+    {
+      "find": "además",
+      "replace": "",
+      "lang": "es",
+      "family": "conectores"
+    },
+    {
+      "find": "por ende",
+      "replace": "así que",
+      "lang": "es",
+      "family": "conectores"
+    },
+    {
+      "find": "en definitiva",
+      "replace": "",
+      "lang": "es",
+      "family": "conectores"
+    },
+    {
+      "find": "cabe destacar",
+      "replace": "",
+      "lang": "es",
+      "family": "conectores"
+    },
+    {
+      "find": "cabe mencionar",
+      "replace": "",
+      "lang": "es",
+      "family": "conectores"
+    }
+  ],
+  "phrases": [
+    {
+      "find": "in today's fast-paced world",
+      "replace": "today",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "in today's world",
+      "replace": "today",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "in the digital age",
+      "replace": "today",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "in this day and age",
+      "replace": "today",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "now more than ever",
+      "replace": "now",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "it's important to note that",
+      "replace": "",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "it is important to note that",
+      "replace": "",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "it's worth noting that",
+      "replace": "",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "without a doubt",
+      "replace": "",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "needless to say",
+      "replace": "",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "at the end of the day",
+      "replace": "",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "when it comes to",
+      "replace": "for",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "in order to",
+      "replace": "to",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "a wide range of",
+      "replace": "many",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "a testament to",
+      "replace": "proof of",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "plays a crucial role in",
+      "replace": "matters for",
+      "lang": "en",
+      "family": "openers"
+    },
+    {
+      "find": "take it to the next level",
+      "replace": "improve it",
+      "lang": "en",
+      "family": "marketing"
+    },
+    {
+      "find": "look no further",
+      "replace": "",
+      "lang": "en",
+      "family": "marketing"
+    },
+    {
+      "find": "we've got you covered",
+      "replace": "we can help",
+      "lang": "en",
+      "family": "marketing"
+    },
+    {
+      "find": "don't hesitate to reach out",
+      "replace": "write to us",
+      "lang": "en",
+      "family": "marketing"
+    },
+    {
+      "find": "feel free to reach out",
+      "replace": "write to us",
+      "lang": "en",
+      "family": "marketing"
+    },
+    {
+      "find": "whether you're a beginner or a pro",
+      "replace": "",
+      "lang": "en",
+      "family": "marketing"
+    },
+    {
+      "find": "the ultimate guide",
+      "replace": "a guide",
+      "lang": "en",
+      "family": "marketing"
+    },
+    {
+      "find": "one-stop shop",
+      "replace": "one place",
+      "lang": "en",
+      "family": "marketing"
+    },
+    {
+      "find": "best-in-class",
+      "replace": "good",
+      "lang": "en",
+      "family": "marketing"
+    },
+    {
+      "find": "world-class",
+      "replace": "good",
+      "lang": "en",
+      "family": "marketing"
+    },
+    {
+      "find": "in this video",
+      "replace": "",
+      "lang": "en",
+      "family": "social"
+    },
+    {
+      "find": "in today's video",
+      "replace": "",
+      "lang": "en",
+      "family": "social"
+    },
+    {
+      "find": "don't forget to like and subscribe",
+      "replace": "",
+      "lang": "en",
+      "family": "social"
+    },
+    {
+      "find": "smash that like button",
+      "replace": "",
+      "lang": "en",
+      "family": "social"
+    },
+    {
+      "find": "follow for more",
+      "replace": "",
+      "lang": "en",
+      "family": "social"
+    },
+    {
+      "find": "tag someone who needs this",
+      "replace": "",
+      "lang": "en",
+      "family": "social"
+    },
+    {
+      "find": "let that sink in",
+      "replace": "",
+      "lang": "en",
+      "family": "social"
+    },
+    {
+      "find": "drop a comment below",
+      "replace": "tell us",
+      "lang": "en",
+      "family": "social"
+    },
+    {
+      "find": "en el mundo actual",
+      "replace": "hoy",
+      "lang": "es",
+      "family": "aperturas"
+    },
+    {
+      "find": "en la actualidad",
+      "replace": "hoy",
+      "lang": "es",
+      "family": "aperturas"
+    },
+    {
+      "find": "en la era digital",
+      "replace": "hoy",
+      "lang": "es",
+      "family": "aperturas"
+    },
+    {
+      "find": "hoy en día",
+      "replace": "hoy",
+      "lang": "es",
+      "family": "aperturas"
+    },
+    {
+      "find": "sin lugar a dudas",
+      "replace": "",
+      "lang": "es",
+      "family": "aperturas"
+    },
+    {
+      "find": "sin duda alguna",
+      "replace": "",
+      "lang": "es",
+      "family": "aperturas"
+    },
+    {
+      "find": "es importante destacar que",
+      "replace": "",
+      "lang": "es",
+      "family": "aperturas"
+    },
+    {
+      "find": "vale la pena mencionar que",
+      "replace": "",
+      "lang": "es",
+      "family": "aperturas"
+    },
+    {
+      "find": "a la hora de",
+      "replace": "al",
+      "lang": "es",
+      "family": "aperturas"
+    },
+    {
+      "find": "con el fin de",
+      "replace": "para",
+      "lang": "es",
+      "family": "aperturas"
+    },
+    {
+      "find": "llevalo al siguiente nivel",
+      "replace": "",
+      "lang": "es",
+      "family": "marketing"
+    },
+    {
+      "find": "llévalo al siguiente nivel",
+      "replace": "",
+      "lang": "es",
+      "family": "marketing"
+    },
+    {
+      "find": "soluciones integrales",
+      "replace": "soluciones",
+      "lang": "es",
+      "family": "marketing"
+    },
+    {
+      "find": "una experiencia única",
+      "replace": "una experiencia",
+      "lang": "es",
+      "family": "marketing"
+    },
+    {
+      "find": "de primer nivel",
+      "replace": "bueno",
+      "lang": "es",
+      "family": "marketing"
+    },
+    {
+      "find": "no dudes en contactarnos",
+      "replace": "",
+      "lang": "es",
+      "family": "marketing"
+    },
+    {
+      "find": "un antes y un después",
+      "replace": "un cambio",
+      "lang": "es",
+      "family": "marketing"
+    },
+    {
+      "find": "en este video",
+      "replace": "",
+      "lang": "es",
+      "family": "redes"
+    },
+    {
+      "find": "en el video de hoy",
+      "replace": "",
+      "lang": "es",
+      "family": "redes"
+    },
+    {
+      "find": "seguinos para más",
+      "replace": "",
+      "lang": "es",
+      "family": "redes"
+    },
+    {
+      "find": "síguenos para más",
+      "replace": "",
+      "lang": "es",
+      "family": "redes"
+    },
+    {
+      "find": "etiquetá a alguien que necesite esto",
+      "replace": "",
+      "lang": "es",
+      "family": "redes"
+    },
+    {
+      "find": "etiqueta a alguien que necesite esto",
+      "replace": "",
+      "lang": "es",
+      "family": "redes"
+    },
+    {
+      "find": "dale like",
+      "replace": "",
+      "lang": "es",
+      "family": "redes"
+    }
+  ],
+  "structures": [
+    {
+      "id": "not-just",
+      "lang": "en",
+      "regex": "(?i)\\bit'?s not (?:just|only|merely) [^.!?\\n]{2,60}[,.;—-]\\s*it'?s\\b",
+      "name": "\"It's not just X, it's Y\"",
+      "fix": "Say the one thing you mean. Delete half the setup."
+    },
+    {
+      "id": "not-only-but",
+      "lang": "en",
+      "regex": "(?i)\\bnot only\\b[^.!?\\n]{2,80}\\bbut also\\b",
+      "name": "\"Not only X but also Y\"",
+      "fix": "Two sentences, or keep the stronger half."
+    },
+    {
+      "id": "isnt-about",
+      "lang": "en",
+      "regex": "(?i)\\b(?:it|this) (?:isn'?t|is not) about [^.!?\\n]{2,60}[.,;] (?:it'?s|it is) about\\b",
+      "name": "\"It isn't about X. It's about Y.\"",
+      "fix": "Start with Y."
+    },
+    {
+      "id": "the-result",
+      "lang": "en",
+      "regex": "(?im)^\\s*(?:the result|the kicker|the catch|the secret|the best part)\\?\\s*$",
+      "name": "One-line staged reveal (\"The result?\")",
+      "fix": "Just say the result."
+    },
+    {
+      "id": "did-you-know",
+      "lang": "en",
+      "regex": "(?im)^\\s*did you know\\b",
+      "name": "\"Did you know…\" opener",
+      "fix": "State the fact."
+    },
+    {
+      "id": "in-conclusion",
+      "lang": "en",
+      "regex": "(?im)^\\s*(?:in conclusion|in summary|to sum up|overall,)",
+      "name": "Essay closer",
+      "fix": "Cut it; end on the point."
+    },
+    {
+      "id": "as-an-ai",
+      "lang": "en",
+      "regex": "(?i)\\bas an (?:ai|ai language model|language model)\\b",
+      "name": "Model self-reference",
+      "fix": "Delete the sentence."
+    },
+    {
+      "id": "no-es-solo",
+      "lang": "es",
+      "regex": "(?i)\\bno es (?:solo|sólo|solamente|únicamente) [^.!?\\n]{2,60}[,.;] (?:es|también es)\\b",
+      "name": "\"No es solo X, es Y\"",
+      "fix": "Decí la única cosa que querés decir."
+    },
+    {
+      "id": "no-solo-sino",
+      "lang": "es",
+      "regex": "(?i)\\bno (?:solo|sólo|solamente)\\b[^.!?\\n]{2,80}\\bsino (?:también|que)\\b",
+      "name": "\"No solo X sino también Y\"",
+      "fix": "Dos oraciones, o la mitad más fuerte."
+    },
+    {
+      "id": "sabias-que",
+      "lang": "es",
+      "regex": "(?im)^\\s*¿sab[ií]as que\\b",
+      "name": "\"¿Sabías que…?\"",
+      "fix": "Decí el dato."
+    },
+    {
+      "id": "en-resumen",
+      "lang": "es",
+      "regex": "(?im)^\\s*(?:en resumen|en conclusión|para concluir|en síntesis)\\b",
+      "name": "Cierre de ensayo",
+      "fix": "Cortalo."
+    },
+    {
+      "id": "triad",
+      "lang": "any",
+      "regex": "(?i)\\b[\\w'-]+, [\\w'-]+,? (?:and|y) [\\w'-]+\\.",
+      "name": "Triad (\"fast, simple and safe.\")",
+      "fix": "Keep the one that matters, or make them concrete."
+    },
+    {
+      "id": "emoji-bullets",
+      "lang": "any",
+      "regex": "(?m)^\\s*[\\U0001F300-\\U0001FAFF\\u2705\\u27a1\\u2714\\u2728]\\s*\\S",
+      "name": "Emoji bullets",
+      "fix": "Plain lines or plain hyphens."
+    },
+    {
+      "id": "hashtag-wall",
+      "lang": "any",
+      "regex": "(?:#[^\\s#]+[ \\t]*){5,}",
+      "name": "Hashtag wall",
+      "fix": "Three to five specific tags, or none."
+    },
+    {
+      "id": "caps-shout",
+      "lang": "any",
+      "regex": "\\b[A-ZÁÉÍÓÚÑ]{3,}\\b(?:\\s+\\b[A-ZÁÉÍÓÚÑ]{3,}\\b){2,}",
+      "name": "Three shouted words in a row",
+      "fix": "Sentence case; let one word carry the weight."
+    },
+    {
+      "id": "engagement-bait",
+      "lang": "any",
+      "regex": "(?i)(?:\\b(?:agree|thoughts)\\?\\s*$|¿(?:estás de acuerdo|qué opinan)\\?\\s*$|\\bwho else\\b[^?\\n]*\\?)",
+      "name": "Engagement bait question",
+      "fix": "Ask a specific question or none."
+    },
+    {
+      "id": "rocket-emoji",
+      "lang": "any",
+      "regex": "[\\U0001F680\\U0001F525\\U0001F4A1\\u2728\\U0001F3AF]",
+      "name": "Hype emoji (rocket, fire, bulb, sparkles, target)",
+      "fix": "Delete or replace with a word."
+    }
+  ]
+}

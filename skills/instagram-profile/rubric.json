@@ -1,0 +1,80 @@
+{
+  "version": "1.0",
+  "platform": "instagram",
+  "total": 100,
+  "note": "Score honestly: a generous score helps nobody. Method adapted from instagram-agent-skill (MIT, Jake Schincariol). Character limits quoted here come from _lib/platforms.json; see its verified flags.",
+  "items": [
+    {
+      "id": "name_field",
+      "points": 12,
+      "full_marks": "The bold name field carries the brand plus what people search for ('Brand | What you do'). Instagram search indexes it.",
+      "common_fail": "Only the brand name, or the name with an emoji."
+    },
+    {
+      "id": "bio_first_line",
+      "points": 12,
+      "full_marks": "Line one says who it is for and what changes, in the audience's words from voice.md.",
+      "common_fail": "A slogan or three emoji separated by bars."
+    },
+    {
+      "id": "bio_rest",
+      "points": 8,
+      "full_marks": "The rest of the 150 characters (verified limit) holds one proof that can be checked, or speaks to the second audience. Sentences, no claims rules.yaml bans.",
+      "common_fail": "Keyword soup, or unverifiable superlatives."
+    },
+    {
+      "id": "pinned_three",
+      "points": 10,
+      "full_marks": "Three pinned posts with three jobs: what the brand does, how it works, the best proof.",
+      "common_fail": "Nothing pinned, or an old giveaway."
+    },
+    {
+      "id": "link",
+      "points": 8,
+      "full_marks": "One destination that keeps the bio's promise; two at most for two audiences.",
+      "common_fail": "A link page with ten options, or the generic home page."
+    },
+    {
+      "id": "highlights",
+      "points": 8,
+      "full_marks": "Four to six highlights named after real questions, consistent covers, nothing stale in front.",
+      "common_fail": "'Misc', a past year, or fourteen highlights in no order."
+    },
+    {
+      "id": "grid_legibility",
+      "points": 8,
+      "full_marks": "The first nine covers read at thumbnail size and say what the account is about.",
+      "common_fail": "Generic designs with unreadable text, or stock photos."
+    },
+    {
+      "id": "photo",
+      "points": 6,
+      "full_marks": "The brand mark legible in a 40 px circle, the same as on every other platform.",
+      "common_fail": "Small text inside the logo, or a different mark from the app or site."
+    },
+    {
+      "id": "handle",
+      "points": 6,
+      "full_marks": "Readable, sayable aloud, consistent with the other platforms.",
+      "common_fail": "Different handles everywhere with nobody noticing."
+    },
+    {
+      "id": "category_contact",
+      "points": 6,
+      "full_marks": "Professional account with the right category; contact buttons go to official support.",
+      "common_fail": "No category, or a contact button nobody answers."
+    },
+    {
+      "id": "recent_activity",
+      "points": 12,
+      "full_marks": "Posted in the last seven days and answered comments on the latest post, complaints included.",
+      "common_fail": "Weeks without posting, or unanswered complaints in view."
+    },
+    {
+      "id": "story_presence",
+      "points": 4,
+      "full_marks": "A story live now, or most days.",
+      "common_fail": "No ring, ever."
+    }
+  ]
+}

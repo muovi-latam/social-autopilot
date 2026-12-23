@@ -1,0 +1,12 @@
+# Test fixture: every contact mode other than the example brand's.
+banned_words: [miracle]
+banned_claims:
+  - id: case-sensitive-free
+    pattern: '\bFREE\b'
+    flags: ''
+    message: No shouty FREE.
+contact_data:
+  phone: allow
+  email: allowlist
+  url: allow
+  allowed_domains: [open.example]

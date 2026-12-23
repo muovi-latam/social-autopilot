@@ -1,0 +1,9 @@
+audiences:
+  - id: vecinos
+    description: Fictional Spanish-speaking audience for the tests.
+    platforms: [instagram, tiktok]
+    language: es-ES
+  - id: buyers
+    description: Fictional English-speaking audience for the tests.
+    platforms: [linkedin]
+    language: en-GB

@@ -1,0 +1,10 @@
+{
+  "id": "plain",
+  "name": "Plain test template",
+  "format": "image",
+  "sizes": { "instagram": { "width": 1080, "height": 1350 } },
+  "text_slots": [{ "id": "headline", "max_chars": 40 }],
+  "colors": { "background": "#000000", "text": "#FFFFFF", "accent": "#FF0000" },
+  "font": { "family": "Inter" },
+  "logo": { "position": "bottom-right" }
+}

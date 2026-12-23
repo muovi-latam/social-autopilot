@@ -1,0 +1,193 @@
+{
+  "version": "1.0",
+  "note": "Generic hook formulas for short video, carousel covers and first lines, in English with Spanish match patterns. Adapted in method from instagram-agent-skill (MIT, Jake Schincariol). A video has two hooks at once: the spoken line and the on-screen line. Examples are fictional. Add the formulas your own research finds (social-research) with the same fields.",
+  "rules": [
+    "Write the spoken line and the on-screen line separately; on-screen is six words or fewer.",
+    "No introduction: start at the line you would normally reach at second six.",
+    "Say the number. If there is no real number, leave {{fact}} and flag it; never invent one.",
+    "One idea per video."
+  ],
+  "hooks": [
+    {
+      "id": 1,
+      "name": "The cost",
+      "template": "I lost / paid {amount} because of {mistake}.",
+      "example": "We paid for the same repair twice because nobody wrote the quote down.",
+      "on_screen": "PAID TWICE",
+      "best_for": "Fast trust: people finish videos where the speaker looks bad first.",
+      "trap": "Inventing the loss. The amount must be real or the line goes.",
+      "match": "^(?:i|we) (?:lost|paid|wasted|spent)\\b|^(?:perd[ií]|pagu[eé]|gast[eé]|perdimos|pagamos)\\b"
+    },
+    {
+      "id": 2,
+      "name": "Nobody tells you",
+      "template": "Nobody tells you that {uncomfortable truth}.",
+      "example": "Nobody tells you the first invoice is the one clients remember.",
+      "on_screen": "NOBODY TELLS YOU",
+      "best_for": "Teaching; insider knowledge.",
+      "trap": "Using it for something everybody already says.",
+      "match": "\\bnobody (?:tells|told) you\\b|\\bno one (?:tells|told) you\\b|\\bnadie te (?:dice|cuenta|dijo)\\b"
+    },
+    {
+      "id": 3,
+      "name": "Before you",
+      "template": "Before you {common action}, check {this}.",
+      "example": "Before you buy a new chain, check this one link.",
+      "on_screen": "BEFORE YOU BUY",
+      "best_for": "Saves; a step the viewer can do today.",
+      "trap": "A check that only a professional can do.",
+      "match": "^before you\\b|^antes de (?:que )?\\w+"
+    },
+    {
+      "id": 4,
+      "name": "The number",
+      "template": "{A concrete figure}. {What it means for you}.",
+      "example": "Three minutes. That is how long a tyre check takes.",
+      "on_screen": "3 MINUTES",
+      "best_for": "Specificity; a sourced figure up front.",
+      "trap": "A figure without a source.",
+      "match": "^\\$?\\d[\\d.,]*\\s?(?:%|k|minutes?|hours?|days?|years?|minutos?|horas?|d[ií]as?|a[nñ]os?)?\\b"
+    },
+    {
+      "id": 5,
+      "name": "The common mistake",
+      "template": "The mistake everyone makes when {situation}. It is not your fault: {cause}.",
+      "example": "The mistake everyone makes with a first budget: forgetting taxes.",
+      "on_screen": "THE MISTAKE",
+      "best_for": "Recognition; the viewer sees themselves.",
+      "trap": "Blaming the viewer.",
+      "match": "\\b(?:the )?(?:mistake|error) (?:everyone|most people|we all)\\b|\\bel error (?:que|m[aá]s)\\b"
+    },
+    {
+      "id": 6,
+      "name": "Against the grain",
+      "template": "{Common belief}? The opposite.",
+      "example": "Cheaper parts save money? Usually the opposite.",
+      "on_screen": "THE OPPOSITE",
+      "best_for": "Opinion posts; comments.",
+      "trap": "A contrarian take you do not hold.",
+      "match": "\\?\\s*(?:the opposite|wrong|nope|not quite|al rev[eé]s|falso|no tanto)\\b"
+    },
+    {
+      "id": 7,
+      "name": "The scene",
+      "template": "{Start in the middle of the action.}",
+      "example": "Rain, a flat tyre and a meeting in twenty minutes.",
+      "on_screen": "FLAT AT 8:40",
+      "best_for": "Story; first-frame motion.",
+      "trap": "A scene with no stakes.",
+      "match": "^(?:it was|it's|eran las|era|son las)\\b"
+    },
+    {
+      "id": 8,
+      "name": "This vs that",
+      "template": "{A} or {B}: which one. It depends on {one thing}.",
+      "example": "Rent or buy the equipment: it depends on one number.",
+      "on_screen": "A OR B?",
+      "best_for": "Decisions; saves.",
+      "trap": "Ending without a verdict.",
+      "match": "\\b(?:vs\\.?|versus)\\b|\\b\\w+ or \\w+\\?|\\b\\w+ o \\w+\\?"
+    },
+    {
+      "id": 9,
+      "name": "The customer's question",
+      "template": "\"{Question as people ask it}\" {short answer}.",
+      "example": "\"How often should I service it?\" Less than you think.",
+      "on_screen": "YOUR QUESTION",
+      "best_for": "Replies to comments; FAQs.",
+      "trap": "A question nobody asked.",
+      "match": "^[\\\"'“¿]"
+    },
+    {
+      "id": 10,
+      "name": "How without",
+      "template": "How to {result} without {cost}.",
+      "example": "How to get your first ten reviews without asking twice.",
+      "on_screen": "WITHOUT ASKING TWICE",
+      "best_for": "Audiences who are professionals or businesses.",
+      "trap": "A 'without' that is not true.",
+      "match": "^how (?:to|i|we) .+ without\\b|^c[oó]mo .+ sin\\b"
+    },
+    {
+      "id": 11,
+      "name": "The list",
+      "template": "{N} {things} that {result}. Number {k} is the one nobody does.",
+      "example": "Three checks before a long ride. The third is the one nobody does.",
+      "on_screen": "3 CHECKS",
+      "best_for": "Carousels, documents, threads.",
+      "trap": "A list longer than the attention it earns.",
+      "match": "^(?:\\d+|two|three|four|five|six|seven|dos|tres|cuatro|cinco|seis|siete) (?:\\w+ ){0,3}(?:that|which|to|que|para)\\b"
+    },
+    {
+      "id": 12,
+      "name": "Negative order",
+      "template": "Don't {common action}. Do {alternative}.",
+      "example": "Don't oil a dirty chain. Clean it first.",
+      "on_screen": "DON'T OIL IT YET",
+      "best_for": "Quick fixes.",
+      "trap": "An order with no reason.",
+      "match": "^(?:don'?t|do not|never|stop|no |nunca|dej[aá] de)\\b"
+    },
+    {
+      "id": 13,
+      "name": "Time that shrinks",
+      "template": "It used to take {long}. Now {short}.",
+      "example": "Month-end close took us four days. Now it takes one.",
+      "on_screen": "4 DAYS TO 1",
+      "best_for": "Product and process updates.",
+      "trap": "A before/after you cannot show.",
+      "match": "\\b(?:used to take|it took|antes (?:tardaba|llevaba))\\b"
+    },
+    {
+      "id": 14,
+      "name": "From the inside",
+      "template": "{N years} in {trade}. Here is what we never say.",
+      "example": "Twelve years fixing bikes. Here is what we never say at the counter.",
+      "on_screen": "WHAT WE NEVER SAY",
+      "best_for": "Authority; behind the scenes.",
+      "trap": "Revealing something private or about a person.",
+      "match": "\\b(?:years? (?:in|of|as)|a[nñ]os (?:en|como|de))\\b"
+    },
+    {
+      "id": 15,
+      "name": "If this happens",
+      "template": "If {specific situation}, this fixes it in {short time}.",
+      "example": "If your brakes squeal after rain, this fixes it in two minutes.",
+      "on_screen": "SQUEAL AFTER RAIN?",
+      "best_for": "Search-driven Shorts and TikToks.",
+      "trap": "A situation too generic to recognise.",
+      "match": "^(?:if|si) (?:your|you|tu|te|el|la|los|las)\\b"
+    },
+    {
+      "id": 16,
+      "name": "It's coming",
+      "template": "{Something} changes in {date/season}. Do {action} before.",
+      "example": "Rates change in March. Check your plan before.",
+      "on_screen": "BEFORE MARCH",
+      "best_for": "Seasonal and news-driven posts.",
+      "trap": "A date you have not confirmed.",
+      "match": "\\b(?:is coming|changes (?:in|on|next)|starts (?:in|on|next)|se viene|cambia (?:en|el))\\b"
+    },
+    {
+      "id": 17,
+      "name": "Watch this",
+      "template": "{Start with hands already doing.} Watch what happens.",
+      "example": "Watch what happens when the cable is two millimetres loose.",
+      "on_screen": "WATCH THIS",
+      "best_for": "Demonstrations.",
+      "trap": "Nothing actually happens.",
+      "match": "\\b(?:watch (?:this|what)|look at this|mir[aá] (?:esto|lo que))\\b"
+    },
+    {
+      "id": 18,
+      "name": "You don't need",
+      "template": "You don't need {what everyone says you need}.",
+      "example": "You don't need a new bike. You need new brake pads.",
+      "on_screen": "YOU DON'T NEED IT",
+      "best_for": "Myth-busting; trust.",
+      "trap": "Telling people to skip something they do need for safety.",
+      "match": "^you don'?t need\\b|^no necesit[aá]s\\b|^no necesitas\\b"
+    }
+  ],
+  "classify_order": [1, 13, 10, 3, 2, 5, 18, 12, 16, 17, 15, 8, 11, 14, 4, 6, 9, 7]
+}

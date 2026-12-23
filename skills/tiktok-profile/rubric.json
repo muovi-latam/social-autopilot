@@ -1,0 +1,68 @@
+{
+  "version": "1.0",
+  "platform": "tiktok",
+  "total": 100,
+  "note": "Score honestly: a generous score helps nobody. Method adapted from instagram-agent-skill (MIT, Jake Schincariol). Character limits quoted here come from _lib/platforms.json; see its verified flags.",
+  "items": [
+    {
+      "id": "name",
+      "points": 10,
+      "full_marks": "Name field carries the brand and what it does; TikTok search reads it.",
+      "common_fail": "Only the brand name with emoji."
+    },
+    {
+      "id": "bio",
+      "points": 14,
+      "full_marks": "Bio within 80 characters (help centre) says who it is for and what to expect from the videos.",
+      "common_fail": "A slogan, or a list of emoji."
+    },
+    {
+      "id": "link",
+      "points": 8,
+      "full_marks": "Link (where the account has one) keeps the bio's promise.",
+      "common_fail": "A link page with ten options."
+    },
+    {
+      "id": "picture",
+      "points": 6,
+      "full_marks": "The brand mark legible small, consistent with other platforms.",
+      "common_fail": "A different mark from elsewhere."
+    },
+    {
+      "id": "pinned",
+      "points": 12,
+      "full_marks": "Three pinned videos with three jobs: what the brand does, its most useful video, its best proof.",
+      "common_fail": "Nothing pinned, or three similar videos."
+    },
+    {
+      "id": "grid_covers",
+      "points": 12,
+      "full_marks": "Covers carry four to six words, readable, so the grid tells what the account is about.",
+      "common_fail": "Random frames with no text."
+    },
+    {
+      "id": "series",
+      "points": 10,
+      "full_marks": "Recurring series a viewer can recognise.",
+      "common_fail": "Every video a different thing."
+    },
+    {
+      "id": "recent_activity",
+      "points": 14,
+      "full_marks": "Posted in the last seven days; comments answered, including reply videos.",
+      "common_fail": "Weeks without posting."
+    },
+    {
+      "id": "consistency",
+      "points": 8,
+      "full_marks": "Handle, mark and tone match voice.md and the other platforms.",
+      "common_fail": "Different handle and voice from elsewhere."
+    },
+    {
+      "id": "account_type",
+      "points": 6,
+      "full_marks": "Business account, correct category, commercial music only from the licensed library.",
+      "common_fail": "Personal account using unlicensed sounds for promotion."
+    }
+  ]
+}

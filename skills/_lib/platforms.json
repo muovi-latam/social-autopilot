@@ -1,0 +1,598 @@
+{
+  "version": 1,
+  "checked": "2026-12-23",
+  "about": "Per-platform limits used by lint_post.py, beats.py and the skills. Every value carries its source and the date it was checked. verified=false means no official page confirmed the number: the linter WARNs on unverified values and FAILs only on verified ones. Re-check before relying on a value: platforms change limits without notice.",
+  "platforms": {
+    "instagram": {
+      "default_format": "caption",
+      "formats": {
+        "caption": {
+          "max_chars": {
+            "value": 2200,
+            "unit": "chars",
+            "source_url": "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched",
+            "note": "'Maximum 2200 characters, 30 hashtags, and 20 @ tags.' (caption parameter)"
+          },
+          "max_hashtags": {
+            "value": 30,
+            "unit": "hashtags",
+            "source_url": "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched"
+          },
+          "hashtag_cap_announced": {
+            "value": 5,
+            "unit": "hashtags",
+            "source_url": "https://www.socialmediatoday.com/news/instagram-implements-new-limits-on-hashtag-use/808309/",
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Instagram announced a five-hashtag cap per post or reel in December 2025 (on Threads, reported by the press), rolling out gradually. The Graph API reference still says 30 and no help-centre page states 5. The linter WARNs above 5."
+          },
+          "max_mentions": {
+            "value": 20,
+            "unit": "mentions",
+            "source_url": "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched"
+          },
+          "visible_chars": {
+            "value": 125,
+            "unit": "chars",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Heuristic: where the app cuts text behind 'more' varies by device, font and line breaks. No official number exists. The linter only WARNs on it."
+          },
+          "links_clickable": {
+            "value": false,
+            "unit": "bool",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Links typed in a feed caption are not clickable in the app. Widely observed; not stated on an official page found on the check date."
+          }
+        },
+        "bio": {
+          "max_chars": {
+            "value": 150,
+            "unit": "chars",
+            "source_url": "https://help.instagram.com/728994388226960/",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "search-excerpt",
+            "note": "Official page could not be fetched directly (blocked or script-rendered); value read from the search engine's excerpt of that official page."
+          }
+        }
+      },
+      "media": {
+        "carousel_max_items": {
+          "value": 20,
+          "unit": "items",
+          "source_url": "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "image_aspect_ratio": {
+          "value": "4:5 to 1.91:1",
+          "unit": "ratio",
+          "source_url": "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "reel_max_seconds": {
+          "value": 900,
+          "unit": "seconds",
+          "source_url": "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched",
+          "note": "Publishing through the API: '15 mins maximum, 3 seconds minimum'."
+        },
+        "reel_min_seconds": {
+          "value": 3,
+          "unit": "seconds",
+          "source_url": "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "story_video_max_seconds": {
+          "value": 60,
+          "unit": "seconds",
+          "source_url": "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        }
+      }
+    },
+    "facebook": {
+      "default_format": "post",
+      "formats": {
+        "post": {
+          "max_chars": {
+            "value": 63206,
+            "unit": "chars",
+            "source_url": "https://www.facebook.com/fb-answers/social-media-character-limits/",
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Widely repeated figure, found only on Facebook-hosted explainer pages, not the Help Centre or the Pages API reference. Some users report lower limits."
+          },
+          "visible_chars": {
+            "value": 250,
+            "unit": "chars",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Heuristic: where the app cuts text behind 'more' varies by device, font and line breaks. No official number exists. The linter only WARNs on it."
+          },
+          "links_clickable": {
+            "value": true,
+            "unit": "bool",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Links in Page posts are clickable and render a preview. Observed behaviour, not an official limit."
+          }
+        }
+      },
+      "media": {
+        "reel_min_seconds": {
+          "value": 3,
+          "unit": "seconds",
+          "source_url": "https://developers.facebook.com/docs/video-api/guides/reels-publishing",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched",
+          "note": "Reels API spec table: '3 to 90 seconds.'"
+        },
+        "reel_max_seconds": {
+          "value": 90,
+          "unit": "seconds",
+          "source_url": "https://developers.facebook.com/docs/video-api/guides/reels-publishing",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "reel_resolution": {
+          "value": "1080x1920 recommended, 540x960 minimum",
+          "unit": "pixels",
+          "source_url": "https://developers.facebook.com/docs/video-api/guides/reels-publishing",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "reel_aspect_ratio": {
+          "value": "9:16",
+          "unit": "ratio",
+          "source_url": "https://developers.facebook.com/docs/video-api/guides/reels-publishing",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "story_reel_max_seconds": {
+          "value": 60,
+          "unit": "seconds",
+          "source_url": "https://developers.facebook.com/docs/video-api/guides/reels-publishing",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched",
+          "note": "'A reel published as a story on a Facebook Page can not exceed 60 seconds.'"
+        }
+      }
+    },
+    "x": {
+      "default_format": "post",
+      "formats": {
+        "post": {
+          "max_chars": {
+            "value": 280,
+            "unit": "weighted chars",
+            "source_url": "https://docs.x.com/fundamentals/counting-characters",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched",
+            "note": "'Posts on X can contain up to 280 characters.' Weighted: see url_weight, emoji_weight, cjk_weight."
+          },
+          "premium_max_chars": {
+            "value": 25000,
+            "unit": "chars",
+            "source_url": "https://help.x.com/en/using-x/x-premium",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "search-excerpt",
+            "note": "Official page could not be fetched directly (blocked or script-rendered); value read from the search engine's excerpt of that official page. Only Premium subscribers can create longer posts; use --premium."
+          },
+          "url_weight": {
+            "value": 23,
+            "unit": "weighted chars",
+            "source_url": "https://docs.x.com/fundamentals/counting-characters",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched",
+            "note": "'All URLs are wrapped with t.co shortener and count as 23 characters.'"
+          },
+          "emoji_weight": {
+            "value": 2,
+            "unit": "weighted chars",
+            "source_url": "https://docs.x.com/fundamentals/counting-characters",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched"
+          },
+          "cjk_weight": {
+            "value": 2,
+            "unit": "weighted chars",
+            "source_url": "https://docs.x.com/fundamentals/counting-characters",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched"
+          },
+          "visible_chars": {
+            "value": 280,
+            "unit": "chars",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Long Premium posts are cut behind 'Show more' in the timeline; the exact cut is not documented. Heuristic: where the app cuts text behind 'more' varies by device, font and line breaks. No official number exists. The linter only WARNs on it."
+          },
+          "links_clickable": {
+            "value": true,
+            "unit": "bool",
+            "source_url": "https://docs.x.com/fundamentals/counting-characters",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched",
+            "note": "Links are wrapped in t.co and clickable."
+          }
+        },
+        "thread": {
+          "max_chars": {
+            "value": 280,
+            "unit": "weighted chars per post",
+            "source_url": "https://docs.x.com/fundamentals/counting-characters",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched",
+            "note": "Each post of a thread is a post: the 280 limit applies to each part."
+          }
+        },
+        "bio": {
+          "max_chars": {
+            "value": 160,
+            "unit": "chars",
+            "source_url": "https://help.x.com/en/managing-your-account/how-to-customize-your-profile",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "search-excerpt",
+            "note": "Official page could not be fetched directly (blocked or script-rendered); value read from the search engine's excerpt of that official page."
+          }
+        },
+        "name": {
+          "max_chars": {
+            "value": 50,
+            "unit": "chars",
+            "source_url": "https://help.x.com/en/managing-your-account/x-username-rules",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "search-excerpt",
+            "note": "Official page could not be fetched directly (blocked or script-rendered); value read from the search engine's excerpt of that official page."
+          }
+        }
+      },
+      "media": {}
+    },
+    "linkedin": {
+      "default_format": "post",
+      "formats": {
+        "post": {
+          "max_chars": {
+            "value": 3000,
+            "unit": "chars",
+            "source_url": "https://www.linkedin.com/help/linkedin/answer/a528176",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched",
+            "note": "'Posts can contain up to 3,000 characters.'"
+          },
+          "visible_chars": {
+            "value": 210,
+            "unit": "chars",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Heuristic: where the app cuts text behind 'more' varies by device, font and line breaks. No official number exists. The linter only WARNs on it."
+          },
+          "links_clickable": {
+            "value": true,
+            "unit": "bool",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Links in posts are clickable. Observed behaviour."
+          }
+        },
+        "article": {
+          "max_chars": {
+            "value": 125000,
+            "unit": "chars",
+            "source_url": "https://www.linkedin.com/help/linkedin/answer/a522483",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched",
+            "note": "'Articles are typically longer than posts and are limited to 125,000 characters.'"
+          }
+        },
+        "page_tagline": {
+          "max_chars": {
+            "value": 120,
+            "unit": "chars",
+            "source_url": "https://www.linkedin.com/learning/growing-your-business-with-linkedin-pages-22873022/creating-your-tagline",
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Stated in a LinkedIn Learning course, not in the Help Centre."
+          }
+        },
+        "page_description": {
+          "max_chars": {
+            "value": 2000,
+            "unit": "chars",
+            "source_url": "https://www.linkedin.com/learning/growing-your-business-with-linkedin-pages-22873022/about-overview-and-company-description",
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Stated in a LinkedIn Learning course, not in the Help Centre."
+          }
+        }
+      },
+      "media": {
+        "document_max_pages": {
+          "value": 300,
+          "unit": "pages",
+          "source_url": "https://www.linkedin.com/help/linkedin/answer/a518909",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "search-excerpt",
+          "note": "Official page could not be fetched directly (blocked or script-rendered); value read from the search engine's excerpt of that official page."
+        },
+        "document_max_mb": {
+          "value": 100,
+          "unit": "MB",
+          "source_url": "https://www.linkedin.com/help/linkedin/answer/a518909",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "search-excerpt",
+          "note": "Official page could not be fetched directly (blocked or script-rendered); value read from the search engine's excerpt of that official page."
+        },
+        "documents_per_post": {
+          "value": 1,
+          "unit": "documents",
+          "source_url": "https://www.linkedin.com/help/linkedin/answer/a523054",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "search-excerpt",
+          "note": "Official page could not be fetched directly (blocked or script-rendered); value read from the search engine's excerpt of that official page."
+        }
+      }
+    },
+    "tiktok": {
+      "default_format": "caption",
+      "formats": {
+        "caption": {
+          "max_chars": {
+            "value": 2200,
+            "unit": "UTF-16 code units",
+            "source_url": "https://developers.tiktok.com/doc/content-posting-api-reference-direct-post",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched",
+            "note": "Video post 'title' (the caption) via the Content Posting API: 'Maximum: 2,200 UTF-16 runes.' The app may allow more; the API limit is the safe one."
+          },
+          "visible_chars": {
+            "value": 100,
+            "unit": "chars",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Heuristic: where the app cuts text behind 'more' varies by device, font and line breaks. No official number exists. The linter only WARNs on it."
+          },
+          "links_clickable": {
+            "value": false,
+            "unit": "bool",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Links in video captions are not clickable for most accounts. Observed behaviour."
+          }
+        },
+        "photo_title": {
+          "max_chars": {
+            "value": 90,
+            "unit": "UTF-16 code units",
+            "source_url": "https://developers.tiktok.com/doc/content-posting-api-reference-photo-post",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched"
+          }
+        },
+        "photo_description": {
+          "max_chars": {
+            "value": 4000,
+            "unit": "UTF-16 code units",
+            "source_url": "https://developers.tiktok.com/doc/content-posting-api-reference-photo-post",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched"
+          }
+        },
+        "bio": {
+          "max_chars": {
+            "value": 80,
+            "unit": "chars",
+            "source_url": "https://www.tiktok.com/support/faq_detail?id=7096681482017692162",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "search-excerpt",
+            "note": "Official page could not be fetched directly (blocked or script-rendered); value read from the search engine's excerpt of that official page. Some accounts report a longer limit rolling out."
+          }
+        }
+      },
+      "media": {
+        "photo_max_items": {
+          "value": 35,
+          "unit": "photos",
+          "source_url": "https://developers.tiktok.com/doc/content-posting-api-reference-photo-post",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched",
+          "note": "'The URLs of the photos. Maximum: 35 URLs.'"
+        },
+        "video_max_seconds": {
+          "value": 600,
+          "unit": "seconds",
+          "source_url": "https://developers.tiktok.com/doc/content-posting-api-media-requirements",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched",
+          "note": "'<= 10 minutes' for API uploads; creators' individual limits vary."
+        },
+        "photo_max_mb": {
+          "value": 20,
+          "unit": "MB",
+          "source_url": "https://developers.tiktok.com/doc/content-posting-api-media-requirements",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        }
+      }
+    },
+    "youtube": {
+      "default_format": "title",
+      "formats": {
+        "title": {
+          "max_chars": {
+            "value": 100,
+            "unit": "chars",
+            "source_url": "https://support.google.com/youtube/answer/57404",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched",
+            "note": "'Video titles have a character limit of 100 characters and cannot include invalid characters.'"
+          }
+        },
+        "description": {
+          "max_chars": {
+            "value": 5000,
+            "unit": "chars",
+            "source_url": "https://support.google.com/youtube/answer/57404",
+            "checked": "2026-12-23",
+            "verified": true,
+            "method": "fetched",
+            "note": "'Video descriptions have a character limit of 5,000 characters and cannot include invalid characters.'"
+          },
+          "visible_chars": {
+            "value": 150,
+            "unit": "chars",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Heuristic: where the app cuts text behind 'more' varies by device, font and line breaks. No official number exists. The linter only WARNs on it."
+          },
+          "links_clickable": {
+            "value": true,
+            "unit": "bool",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Links in descriptions are clickable. Observed behaviour."
+          }
+        },
+        "community_post": {
+          "max_chars": {
+            "value": null,
+            "unit": "chars",
+            "source_url": "https://support.google.com/youtube/answer/7124474",
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "The 'Create a post' help page states no text limit (only a daily post cap and 500 characters for quiz explanations). The linter skips the length check."
+          }
+        },
+        "channel_description": {
+          "max_chars": {
+            "value": 1000,
+            "unit": "chars",
+            "source_url": null,
+            "checked": "2026-12-23",
+            "verified": false,
+            "note": "Widely repeated; no official page found on the check date."
+          }
+        }
+      },
+      "media": {
+        "shorts_max_seconds": {
+          "value": 180,
+          "unit": "seconds",
+          "source_url": "https://support.google.com/youtube/answer/15424877",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched",
+          "note": "'You can now create YouTube Shorts up to three minutes in length.'"
+        },
+        "chapters_first_timestamp": {
+          "value": "00:00",
+          "unit": "timestamp",
+          "source_url": "https://support.google.com/youtube/answer/9884579",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "chapters_min_count": {
+          "value": 3,
+          "unit": "timestamps",
+          "source_url": "https://support.google.com/youtube/answer/9884579",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "chapters_min_seconds": {
+          "value": 10,
+          "unit": "seconds",
+          "source_url": "https://support.google.com/youtube/answer/9884579",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "thumbnail_aspect_ratio": {
+          "value": "16:9 (videos), 9:16 (Shorts)",
+          "unit": "ratio",
+          "source_url": "https://support.google.com/youtube/answer/72431",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "thumbnail_min_width": {
+          "value": 640,
+          "unit": "pixels",
+          "source_url": "https://support.google.com/youtube/answer/72431",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        },
+        "thumbnail_max_mb_desktop": {
+          "value": 50,
+          "unit": "MB",
+          "source_url": "https://support.google.com/youtube/answer/72431",
+          "checked": "2026-12-23",
+          "verified": true,
+          "method": "fetched"
+        }
+      }
+    }
+  }
+}

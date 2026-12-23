@@ -1,0 +1,68 @@
+{
+  "version": "1.0",
+  "platform": "linkedin",
+  "total": 100,
+  "note": "Score honestly: a generous score helps nobody. Method adapted from instagram-agent-skill (MIT, Jake Schincariol). Character limits quoted here come from _lib/platforms.json; see its verified flags.",
+  "items": [
+    {
+      "id": "tagline",
+      "points": 14,
+      "full_marks": "Tagline (about 120 characters, unverified) says who the brand serves and the outcome, in plain words.",
+      "common_fail": "Buzzwords, or the company's legal name repeated."
+    },
+    {
+      "id": "about",
+      "points": 12,
+      "full_marks": "The about section (about 2,000 characters, unverified) opens with the problem and the audience, then how the brand helps, then proof.",
+      "common_fail": "A copied mission statement or a list of services with no outcome."
+    },
+    {
+      "id": "logo_cover",
+      "points": 8,
+      "full_marks": "Logo legible small, cover says what the brand does.",
+      "common_fail": "Stretched logo, stock cover."
+    },
+    {
+      "id": "button",
+      "points": 8,
+      "full_marks": "Custom button goes where the about promises.",
+      "common_fail": "Generic 'Visit website' to the home page."
+    },
+    {
+      "id": "featured",
+      "points": 10,
+      "full_marks": "Featured or pinned content shows the best proof: a case, a guide, a document post.",
+      "common_fail": "Nothing featured."
+    },
+    {
+      "id": "post_cadence",
+      "points": 14,
+      "full_marks": "Posts at least weekly in native formats (text, document, video), not only link shares.",
+      "common_fail": "Months without posts, or only job ads."
+    },
+    {
+      "id": "post_quality",
+      "points": 12,
+      "full_marks": "Recent posts teach or show work, written for the audience in audiences.yaml.",
+      "common_fail": "Self-congratulation with no substance."
+    },
+    {
+      "id": "people",
+      "points": 8,
+      "full_marks": "People who work there list the Page, by their own choice; founders' profiles link to it.",
+      "common_fail": "Nobody connected to the Page."
+    },
+    {
+      "id": "details",
+      "points": 6,
+      "full_marks": "Industry, size, location, website correct.",
+      "common_fail": "Outdated details."
+    },
+    {
+      "id": "responsiveness",
+      "points": 8,
+      "full_marks": "Comments on Page posts answered.",
+      "common_fail": "Questions unanswered."
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "version": "1.0",
+  "platform": "youtube",
+  "total": 100,
+  "note": "Score honestly: a generous score helps nobody. Method adapted from instagram-agent-skill (MIT, Jake Schincariol). Character limits quoted here come from _lib/platforms.json; see its verified flags.",
+  "items": [
+    {
+      "id": "name_handle",
+      "points": 8,
+      "full_marks": "Channel name and handle match the brand everywhere.",
+      "common_fail": "A handle nobody can say."
+    },
+    {
+      "id": "picture_banner",
+      "points": 10,
+      "full_marks": "Picture legible small; banner says what the channel is for and when new videos arrive, inside the safe area for all devices.",
+      "common_fail": "Text cut off on mobile or TV."
+    },
+    {
+      "id": "description",
+      "points": 12,
+      "full_marks": "Channel description says who it is for and what they will learn or get, first sentence first.",
+      "common_fail": "A wall of keywords."
+    },
+    {
+      "id": "links",
+      "points": 6,
+      "full_marks": "Links to the brand's site and main profiles; no personal contact data.",
+      "common_fail": "Broken or outdated links."
+    },
+    {
+      "id": "trailer_featured",
+      "points": 12,
+      "full_marks": "A trailer for non-subscribers and a featured video for returning viewers.",
+      "common_fail": "Nothing set; the latest video autoplays whatever it is."
+    },
+    {
+      "id": "sections_playlists",
+      "points": 12,
+      "full_marks": "Home sections and playlists grouped by what viewers want, titled in their words.",
+      "common_fail": "One 'Uploads' list."
+    },
+    {
+      "id": "thumbnails_titles",
+      "points": 14,
+      "full_marks": "Recent thumbnails and titles read at small size, promise one thing each, and the video keeps it.",
+      "common_fail": "Clickbait the video does not deliver, or unreadable thumbnails."
+    },
+    {
+      "id": "shorts",
+      "points": 10,
+      "full_marks": "Shorts exist and lead to long videos where it helps (related video link).",
+      "common_fail": "Shorts that never connect to anything."
+    },
+    {
+      "id": "cadence",
+      "points": 10,
+      "full_marks": "A cadence the brand keeps, stated in the banner or description.",
+      "common_fail": "Bursts then months of silence."
+    },
+    {
+      "id": "community",
+      "points": 6,
+      "full_marks": "Comments answered; the Posts tab used for questions and polls.",
+      "common_fail": "Comments ignored."
+    }
+  ]
+}
