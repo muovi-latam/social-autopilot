@@ -65,7 +65,7 @@ function formFields(raw: Map<string, string[]>): Record<string, unknown> {
 }
 
 /** `bytes=0-99` or `bytes=100-`; one range only (what video players ask for). */
-function parseRange(header: string | undefined, size: number): ByteRange | 'invalid' | null {
+export function parseRange(header: string | undefined, size: number): ByteRange | 'invalid' | null {
   if (!header) return null;
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (!match || (match[1] === '' && match[2] === '')) return 'invalid';
@@ -86,9 +86,9 @@ function parseRange(header: string | undefined, size: number): ByteRange | 'inva
  * the database row, never from the request, so nothing outside the library can be asked for
  * and there is no directory listing.
  */
-async function sendFile(
+export async function sendFile(
   reply: FastifyReply,
-  opened: OpenedMedia | null,
+  opened: Pick<OpenedMedia, 'body' | 'contentType' | 'size' | 'range' | 'filename'> | null,
   status: { range: boolean },
 ) {
   if (!opened) throw new StoreError('not_found', 'file not found');

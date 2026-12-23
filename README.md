@@ -2,7 +2,7 @@
 
 A self-hosted system that plans, drafts and publishes a business's social media every week, from what is actually happening in that business and its market.
 
-> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters, the weekly planner with topic approval, drafting (one post per platform, with the deterministic checks) and the media library (your own photos first, tagged, with consent) are in place; rendering media, the model-based checks and publishing are not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
+> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters, the weekly planner with topic approval, drafting (one post per platform, with the deterministic checks), the media library (your own photos first, tagged, with consent) and rendering (images, carousels and short videos from the brand's templates, with generated pictures and clips where the plan asks for them) are in place; the model-based checks and publishing are not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
 
 ## What it does
 
@@ -106,9 +106,24 @@ Every AI and paid data call is logged in `cost_entries` with its provider, model
 2. **Plan.** On Thursday at 09:00 (`WEEKLY_PLAN_CRON`, in `PLAN_TIMEZONE`) the worker plans next week: the `plan` model reads the brand kit, the last four weeks of topics with the decisions and notes people gave, and the signals of the two weeks before, and proposes 5 to 9 topics through a `propose_topics` tool. Each topic names its format, audience, platforms, day, the signals it is based on and why it belongs in that week. The system prompt is a versioned file (`apps/server/prompts/plan.v1.md`); everything from outside the code sits in marked data blocks.
 3. **Review.** Cited ids the model was not given are dropped and the topic flagged; a topic citing no signal is kept only if marked evergreen; the brand rules run on the title and angle and violations are shown next to the topic. Topics are stored as `proposed`.
 4. **Approve.** On the Topics page a person approves, rejects (with a note the next plan reads) or edits each proposed topic. Only approved topics are drafted.
-5. **Draft.** Within a minute of an approval (`DRAFT_SWEEP_CRON`) the worker drafts one post per platform the topic lists, with the `draft` model and a `write_post` tool: the text, the title (YouTube), the thread (X), the slides (carousels), hashtags, and a media plan: a template from the brand kit and, per media slot, a photo from the brand's library, an AI image to generate, or none, with alt text. Each `library` slot gets the best usable photo from the brand's media library before the version is stored (see below); nothing is rendered or generated yet. The system prompt is `prompts/draft.v1.md` with the platform's guidance from `prompts/platforms/`, distilled from the skills; the brand kit, the topic and its signals sit in data blocks.
+5. **Draft.** Within a minute of an approval (`DRAFT_SWEEP_CRON`) the worker drafts one post per platform the topic lists, with the `draft` model and a `write_post` tool: the text, the title (YouTube), the thread (X), the slides (carousels), hashtags, and a media plan: a template from the brand kit and, per media slot, a photo from the brand's library, an AI image to generate, or none, with alt text. Each `library` slot gets the best usable photo from the brand's media library before the version is stored (see below). The draft also carries the words for the template (`overlay`: headline, subhead or hook) and, for a video, a spoken script in beats. The system prompt is `prompts/draft.v2.md` with the platform's guidance from `prompts/platforms/`, distilled from the skills; the brand kit, the topic and its signals sit in data blocks.
 6. **Check.** Each draft is checked at once, without a model: the platform limits from `skills/_lib/platforms.json` (the file the skills' linter reads; a verified limit is an error, an unverified one a warning), the template's slide range, the brand rules (with the AI disclosure when the plan generates media), `{{...}}` placeholders left in, and every number, price, percentage or date not found in the cited signals ("check figure"), and quotes not found in them. A draft that breaks a hard limit goes back to the model once with the problems; a second miss is stored with its flags, never trimmed. The checks are stored with the version.
 7. **Redraft.** On the Drafts page a person reads the drafts of each topic side by side and asks for a new version in plain words ("make the hook shorter"). The instruction is stored on the new version, and a new version sends an approved post back to draft.
+8. **Render.** Every new version with a template is queued for rendering (a database trigger, so a redraft or a photo swap renders again), and the worker renders it within a minute (`RENDER_SWEEP_CRON`). See below.
+
+### Rendering
+
+The worker turns each version into the files that would be posted, with `packages/render`: one image, the carousel's slides, or a short video (9:16, captions and an optional voice).
+
+- **Pictures.** A `library` slot uses the stored bytes of the photo the drafter (or a person) chose. A `generate` slot calls the brand's `image` step (the `video` step for a clip in a video post), through the weekly budget as step `render`; the result is saved in the media library as `ai_generated` with its provider and model, and the render carries the AI badge. A video post whose `video` step is `none` gets generated stills instead.
+- **No real people.** Generated pictures never show real, identifiable people. A prompt that asks for a portrait, a face, a named person, a celebrity or "our team" is refused in code before any call (`apps/server/src/renders/people.ts`), and every prompt sent carries the instruction to show no identifiable person; the provider's own policy applies on top. Photos of the team come from the library, with consent.
+- **Never a silent blank.** A slot whose picture cannot be had (the step is `none` or not configured, the budget refuses, the provider's policy refuses, the people rule refuses, the photo was deleted) stays empty and the render says why in its checks, next to the renderer's own (text cut, low contrast, missing picture, enlarged picture, missing characters).
+- **Voice.** A video reads its script with the `voice` step when it is configured and `RENDER_VOICE_ID` names a voice; otherwise it has captions only, with a note.
+- **Video jobs.** A generated clip is a job at the provider; the job is stored (`render_video_jobs`) and polled by the next sweeps, so a restart loses nothing. A finished job is final, and its cost is recorded once even if the worker stopped between the provider's answer and saving the clip.
+- **Stored.** Each render is a render set (`render_sets`) with its files (`renders`, in the media store under `renders/`), both immutable once done. Rendering again adds a new set; the version's render is its newest finished set, and older ones stay for the record. A queued render of an older version is closed when a new version arrives.
+- **Cost.** What the pictures, clips and voice of a version cost is shown on the Drafts page, from `cost_entries`.
+
+Render checks do not block approval yet; the review gate comes with the model-based checks.
 
 ### Media library
 
@@ -138,7 +153,7 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `POST /topics/:id/decision` | `{ decision: approved \| rejected, decidedBy, note? }`; proposed topics only (409 otherwise) |
 | `PATCH /topics/:id` | Edit `title`, `angle`, `format`, `audience`, `plannedFor` while proposed; the rules are checked again |
 | `GET /posts?weekStart=YYYY-MM-DD` | The week's approved topics, each with its platform drafts (versions, checks, approvals) and its latest draft run. Without `weekStart`: every post, for the calendar |
-| `GET /posts/:id` | One post with its versions, their checks and approvals |
+| `GET /posts/:id` | One post with its versions, their checks (draft and render together in `allChecks`), approvals, render cost and renders |
 | `POST /topics/:id/draft` | Draft the approved topic's platforms that have no post yet, now; returns the run (`succeeded`, `partial`, `refused` or `failed`, with the reason). 409 when the topic is not approved, is being drafted or has every draft |
 | `POST /posts/:id/redraft` | `{ instruction, requestedBy }`: a new version from the instruction; returns the run and the post (null when refused or failed) |
 | `POST /media` | Upload one file (multipart: `file`, `uploadedBy`, `tags`, `alt`, `description`, `source`, `peopleVisible`, `consentRecordedBy`, `consentScope`, `aiProvider`, `aiModel`); 201, or 200 with `duplicate: true` when the brand already has it. 415 for a type not accepted, 413 over the cap, 422 for an animation or a broken file |
@@ -147,6 +162,9 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `GET /media/:id/file`, `GET /media/:id/thumb` | The stored file or its thumbnail, with its stored type, `inline`, `nosniff`, and byte ranges for video |
 | `PATCH /media/:id` | `{ tags?, description?, alt?, peopleVisible?, consent?: { recordedBy, scope? } \| null }`; returns the item and the posts sent back to draft |
 | `DELETE /media/:id` | Soft delete; 409 while a scheduled or published post uses the item |
+| `GET /posts/:id/renders` | The post's render sets, newest first, with their slots, checks and files, and the render cost of each version |
+| `POST /posts/:id/render` | `{ requestedBy }`: render the latest version again; 202 with the queued set (or the one already queued). 409 when the post is published or has no template |
+| `GET /renders/:id/file` | A rendered image or video, with its stored type, `inline`, `nosniff`, a sandbox CSP and byte ranges |
 | `POST /posts/:id/media` | `{ slotIndex, mediaId, requestedBy }`: put a library item in a slot of the latest version, as a new version |
 | `POST /plan/run` | `{ weekStart?, force? }`: plan now; returns the run (`succeeded`, `refused` or `failed`, with the reason) |
 | `GET /plan/runs?weekStart=` | The week's plan runs, newest first |
@@ -165,6 +183,8 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `SOURCES_CONFIG` | `sources.yaml` | Which sources each brand reads and when; see `sources.example.yaml` |
 | `WEEKLY_PLAN_CRON` | `0 9 * * 4` | When the planner runs (it plans next week) |
 | `DRAFT_SWEEP_CRON` | `* * * * *` | How often the worker drafts newly approved topics |
+| `RENDER_SWEEP_CRON` | `* * * * *` | How often the worker renders queued versions and polls video jobs |
+| `RENDER_VOICE_ID` | (none) | The voice the `voice` step reads video scripts with; without it, videos have captions only |
 | `PLAN_TIMEZONE` | `UTC` | IANA time zone of both schedules; weeks still start Monday 00:00 UTC |
 | `MEDIA_STORE` | `local` | Where library files live: `local` or `s3` |
 | `MEDIA_DIR` | `data/media` (`/data/media` in Docker, a volume) | The library's folder when `MEDIA_STORE=local` |

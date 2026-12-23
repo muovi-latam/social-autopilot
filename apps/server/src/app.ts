@@ -22,6 +22,8 @@ import type {
 import { runPlanBodySchema, weekStartSchema } from '@social-autopilot/core';
 import type { MediaRoutesDeps } from './media/routes.js';
 import { registerMediaRoutes } from './media/routes.js';
+import type { RenderRoutesDeps } from './renders/routes.js';
+import { registerRenderRoutes } from './renders/routes.js';
 import type { SourceRunSummary } from './sources/collect.js';
 import { StoreError } from './store/errors.js';
 
@@ -56,6 +58,8 @@ export interface AppDeps {
   redraftPost(postId: string, body: RedraftBody): Promise<RedraftResponse>;
   /** The media library (issue #27); its routes are registered only when it is given. */
   media?: MediaRoutesDeps;
+  /** Rendering (issue #9); its routes are registered only when it is given. */
+  renders?: RenderRoutesDeps;
 }
 
 /**
@@ -218,6 +222,11 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
 
   const media = deps.media;
   if (media) app.register(async (scope) => registerMediaRoutes(scope, media, brandIdOf));
+
+  // --- Renders (issue #9) ------------------------------------------------------------
+
+  const renders = deps.renders;
+  if (renders) registerRenderRoutes(app, renders);
 
   // --- Team notes and sources ----------------------------------------------------
 

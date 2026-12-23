@@ -60,6 +60,28 @@ export function writePostTool(context: WritePostContext): ToolDefinition {
       required: ['template_id', 'slots'],
     },
   };
+  if (templateIds.length > 0 && format !== 'carousel') {
+    properties.overlay = {
+      type: 'object',
+      additionalProperties: { type: 'string' },
+      description:
+        "The words drawn on the picture, by the chosen template's text slot id (headline, hook…).",
+    };
+  }
+  if (format === 'video') {
+    properties.script = {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          say: { type: 'string', description: 'One spoken sentence; burned in as captions.' },
+          on_screen: { type: 'string', description: 'Up to six words shown big, or empty.' },
+        },
+        required: ['say'],
+      },
+      description: 'The spoken script, one beat per line; media slots beat-1, beat-2… match it.',
+    };
+  }
   const required = ['text', 'hashtags', 'media_plan'];
   if (platform === 'youtube') {
     properties.title = { type: 'string', description: 'The video title.' };
@@ -139,6 +161,19 @@ export function writePostSchema(context: WritePostContext) {
               .max(50)
           : z.unknown().optional(),
       hashtags: z.array(z.string()).max(60).default([]),
+      overlay: z.record(z.string().trim().min(1).max(40), z.string().trim().max(300)).nullish(),
+      script:
+        format === 'video'
+          ? z
+              .array(
+                z.object({
+                  say: text.max(500),
+                  on_screen: z.string().trim().max(80).nullish(),
+                }),
+              )
+              .max(20)
+              .nullish()
+          : z.unknown().optional(),
       media_plan: z.object({
         template_id: z
           .string()
@@ -215,6 +250,16 @@ export function toContent(output: WritePostOutput, context: WritePostContext): P
       })),
     },
   };
+  const overlay = Object.fromEntries(
+    Object.entries(output.overlay ?? {}).filter(([, value]) => value.trim() !== ''),
+  );
+  if (context.format !== 'carousel' && Object.keys(overlay).length > 0) content.overlay = overlay;
+  if (context.format === 'video' && Array.isArray(output.script) && output.script.length > 0) {
+    content.script = (output.script as { say: string; on_screen?: string | null }[]).map((b) => ({
+      say: b.say,
+      onScreen: b.on_screen?.trim() ? b.on_screen.trim() : null,
+    }));
+  }
   if (context.platform === 'youtube' && typeof output.title === 'string') {
     content.title = output.title;
   }

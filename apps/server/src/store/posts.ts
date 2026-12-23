@@ -15,7 +15,9 @@ import {
   schedulePostSchema,
 } from '@social-autopilot/core';
 import type { Database } from '../db/types.js';
+import { renderCostByVersion } from './costs.js';
 import { StoreError, notFound } from './errors.js';
+import { combineChecks, currentRender, listRenderSets } from './renders.js';
 import { toApproval, toPost, toVersion } from './rows.js';
 
 /**
@@ -103,15 +105,29 @@ export async function getPost(db: Db, postId: string): Promise<PostDetail | null
           .execute()
       : Promise.resolve([]),
   ]);
+  const [renderSets, costs] = await Promise.all([
+    listRenderSets(db, [postId]),
+    renderCostByVersion(
+      db,
+      versions.map((v) => v.id),
+    ),
+  ]);
+  const renders = renderSets.get(postId) ?? [];
   return {
     ...toPost(post),
-    versions: versions.map((version) => ({
-      ...toVersion(version),
-      approvals: approvals
-        .filter((approval) => approval.post_version_id === version.id)
-        .map(toApproval),
-    })),
+    versions: versions.map((row) => {
+      const version = toVersion(row);
+      return {
+        ...version,
+        approvals: approvals
+          .filter((approval) => approval.post_version_id === row.id)
+          .map(toApproval),
+        renderCostUsd: costs.get(row.id) ?? 0,
+        allChecks: combineChecks(version.checks, currentRender(renders, row.id)?.checks ?? []),
+      };
+    }),
     signalIds: signals.map((row) => row.signal_id),
+    renders,
   };
 }
 

@@ -26,6 +26,25 @@ const dollars = (micro: number) => micro / 1_000_000;
 export async function recordCost(db: Db, input: RecordCostInput): Promise<CostEntry> {
   const data = recordCostSchema.parse(input);
   return db.transaction().execute(async (trx) => {
+    // The reservation first, locked: what the call was for (its post and version) is recorded
+    // on it, and a reservation is settled once, even by two processes at the same time.
+    const reservation = data.reservationId
+      ? await trx
+          .selectFrom('budget_reservations')
+          .select(['id', 'brand_id', 'settled_at', 'released_at', 'post_id', 'post_version_id'])
+          .where('id', '=', data.reservationId)
+          .forUpdate()
+          .executeTakeFirst()
+      : undefined;
+    if (data.reservationId) {
+      if (!reservation) throw notFound('budget reservation', data.reservationId);
+      if (reservation.brand_id !== data.brandId) {
+        throw new StoreError('invalid', 'the reservation belongs to another brand');
+      }
+      if (reservation.settled_at || reservation.released_at) {
+        throw new StoreError('conflict', `reservation ${reservation.id} is already closed`);
+      }
+    }
     const entry = await trx
       .insertInto('cost_entries')
       .values({
@@ -37,26 +56,14 @@ export async function recordCost(db: Db, input: RecordCostInput): Promise<CostEn
         unit: data.unit,
         cost: data.usd,
         currency: 'USD',
-        post_id: data.postId ?? null,
+        post_id: data.postId ?? reservation?.post_id ?? null,
+        post_version_id: data.postVersionId ?? reservation?.post_version_id ?? null,
         topic_id: data.topicId ?? null,
         ...(data.occurredAt ? { created_at: data.occurredAt } : {}),
       })
       .returningAll()
       .executeTakeFirstOrThrow();
-    if (data.reservationId) {
-      const reservation = await trx
-        .selectFrom('budget_reservations')
-        .select(['id', 'brand_id', 'settled_at', 'released_at'])
-        .where('id', '=', data.reservationId)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!reservation) throw notFound('budget reservation', data.reservationId);
-      if (reservation.brand_id !== data.brandId) {
-        throw new StoreError('invalid', 'the reservation belongs to another brand');
-      }
-      if (reservation.settled_at || reservation.released_at) {
-        throw new StoreError('conflict', `reservation ${reservation.id} is already closed`);
-      }
+    if (reservation) {
       await trx
         .updateTable('budget_reservations')
         .set({ settled_at: new Date(), cost_entry_id: entry.id })
@@ -116,7 +123,15 @@ export type ReservationResult =
 export async function reserveBudget(
   db: Db,
   policy: BudgetPolicy,
-  input: { brandId: string; step: CostStep; estimateUsd: number; at?: Date },
+  input: {
+    brandId: string;
+    step: CostStep;
+    estimateUsd: number;
+    at?: Date;
+    /** What the call is for; recorded on the cost entry when the reservation is settled. */
+    postId?: string | null;
+    postVersionId?: string | null;
+  },
 ): Promise<ReservationResult> {
   const step = costStepSchema.parse(input.step);
   if (!Number.isFinite(input.estimateUsd) || input.estimateUsd < 0) {
@@ -158,6 +173,8 @@ export async function reserveBudget(
         week_start: weekStart,
         step,
         estimate_usd: input.estimateUsd,
+        post_id: input.postId ?? null,
+        post_version_id: input.postVersionId ?? null,
       })
       .returning('id')
       .executeTakeFirstOrThrow();
@@ -204,4 +221,35 @@ export async function budgetStatus(
     reservedUsd: dollars(reserved),
     remainingUsd: dollars(Math.max(0, cap - spent - reserved)),
   };
+}
+
+/** Whether a reservation was already settled (its cost recorded). */
+export async function reservationSettled(db: Db, reservationId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom('budget_reservations')
+    .select('settled_at')
+    .where('id', '=', reservationId)
+    .executeTakeFirst();
+  return !!row?.settled_at;
+}
+
+/** What rendering cost per version (USD), for the given versions. */
+export async function renderCostByVersion(
+  db: Db,
+  versionIds: readonly string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (versionIds.length === 0) return out;
+  const rows = await db
+    .selectFrom('cost_entries')
+    .select(['post_version_id', sql<string>`sum(cost)`.as('total')])
+    .where('post_version_id', 'in', [...new Set(versionIds)])
+    .where('step', '=', 'render')
+    .where('currency', '=', 'USD')
+    .groupBy('post_version_id')
+    .execute();
+  for (const row of rows) {
+    if (row.post_version_id) out.set(row.post_version_id, dollars(micros(row.total)));
+  }
+  return out;
 }

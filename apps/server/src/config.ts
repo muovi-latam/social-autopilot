@@ -60,6 +60,16 @@ const envSchema = z.object({
    * default; a topic is tried once, then only when a person asks again.
    */
   DRAFT_SWEEP_CRON: z.string().default('* * * * *'),
+  /**
+   * How often the worker renders queued post versions and polls video generation jobs (cron, in
+   * PLAN_TIMEZONE). Every minute by default.
+   */
+  RENDER_SWEEP_CRON: z.string().default('* * * * *'),
+  /**
+   * The voice id or name the `voice` step reads video scripts with (the provider's own id, e.g.
+   * an ElevenLabs voice id). Without it, videos get captions only.
+   */
+  RENDER_VOICE_ID: optional(z.string().trim().min(1).max(200)),
   /** Time zone of WEEKLY_PLAN_CRON and of the sources schedule. Weeks still start Monday 00:00 UTC. */
   PLAN_TIMEZONE: timeZone.default('UTC'),
   /** Which model serves each step (see models.example.yaml). Relative to the repository root. */

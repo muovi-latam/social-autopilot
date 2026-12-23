@@ -38,6 +38,24 @@ export interface MediaLibrary {
   remove(id: string): Promise<MediaItem>;
   /** The item's file or thumbnail; null when there is none or the item was deleted. */
   open(id: string, which: 'file' | 'thumb', range?: ByteRange): Promise<OpenedMedia | null>;
+  /** The whole file of a usable item, as bytes (for rendering); null when it cannot be used. */
+  read(id: string): Promise<{ item: MediaItem; bytes: Buffer } | null>;
+  /**
+   * Saves a generated picture or clip as an `ai_generated` item with its provider and model,
+   * through the same checks and re-encoding as an upload. Generated media never shows real,
+   * identifiable people (the renderer refuses such prompts), so no consent is involved.
+   */
+  addGenerated(brandId: string, file: Buffer, info: GeneratedInfo): Promise<MediaItem>;
+}
+
+export interface GeneratedInfo {
+  provider: string;
+  model: string;
+  alt: string | null;
+  /** The prompt, kept as the item's description so the library can find it again. */
+  prompt: string;
+  /** Who made it: the step that called the model. */
+  createdBy: string;
 }
 
 export interface ByteRange {
@@ -75,7 +93,7 @@ export function createMediaLibrary(options: {
   const limits = options.limits ?? DEFAULT_UPLOAD_LIMITS;
   const now = options.now ?? (() => new Date());
 
-  return {
+  const library: MediaLibrary = {
     limits,
     async upload(brandId, file, rawFields) {
       const fields = uploadMediaFieldsSchema.parse(rawFields);
@@ -116,6 +134,30 @@ export function createMediaLibrary(options: {
         now: now(),
       });
     },
+    async addGenerated(brandId, file, info) {
+      const { item } = await library.upload(brandId, file, {
+        uploadedBy: info.createdBy,
+        tags: ['ai-generated'],
+        description: info.prompt.slice(0, 2000),
+        alt: info.alt ? info.alt.slice(0, 500) : null,
+        source: 'ai_generated',
+        aiProvider: info.provider.slice(0, 100),
+        aiModel: info.model.slice(0, 200),
+        peopleVisible: false,
+      });
+      return item;
+    },
+    async read(id) {
+      const files = await getMediaFiles(db, id);
+      if (!files || !files.item.usable) return null;
+      const stored = await store.get(files.storageKey);
+      if (!stored) return null;
+      const chunks: Buffer[] = [];
+      for await (const chunk of stored.body) {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer));
+      }
+      return { item: files.item, bytes: Buffer.concat(chunks) };
+    },
     list: (brandId, query) => listMedia(db, brandId, query),
     get: (id) => getMediaItem(db, id),
     update: (id, input) => updateMediaItem(db, id, input, now()),
@@ -144,4 +186,5 @@ export function createMediaLibrary(options: {
       };
     },
   };
+  return library;
 }

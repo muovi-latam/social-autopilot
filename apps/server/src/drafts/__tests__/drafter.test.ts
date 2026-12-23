@@ -140,7 +140,7 @@ describeWithDb('drafter', () => {
     expect(run).toMatchObject({
       status: 'succeeded',
       kind: 'draft',
-      promptVersion: 'draft.v1',
+      promptVersion: 'draft.v2',
       model: 'anthropic/stub-model',
       platforms: [
         { platform: 'instagram', status: 'drafted' },
@@ -165,7 +165,7 @@ describeWithDb('drafter', () => {
           where: 'cover media',
         }),
       ],
-      generation: { promptVersion: 'draft.v1', draftRunId: run.id, retried: false },
+      generation: { promptVersion: 'draft.v2', draftRunId: run.id, retried: false },
     });
     expect(instagram.content.text).toBe(
       'Pipes by outside walls freeze first. Wrap them before the cold snap.\n\n#winterprep #plumbing',

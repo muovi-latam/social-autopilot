@@ -8,7 +8,7 @@ import { budgetPolicyFrom } from './config.js';
 import type { Database } from './db/types.js';
 import { createStoreBudget } from './llm/budget.js';
 import type { StepModelSet } from './llm/models.js';
-import { loadStepModels, textModel } from './llm/models.js';
+import { loadStepModels, mediaModel, textModel } from './llm/models.js';
 import type {
   DraftTopicRequest,
   DrafterDeps,
@@ -20,6 +20,8 @@ import { mediaStoreFromConfig, uploadLimitsFromConfig } from './media/config.js'
 import type { MediaLibrary } from './media/library.js';
 import { createMediaLibrary } from './media/library.js';
 import type { MediaStore } from './media/store.js';
+import type { Renderer } from './renders/renderer.js';
+import { createRenderer } from './renders/renderer.js';
 import type { PlatformLimits } from './drafts/platformLimits.js';
 import { PLATFORMS_FILE, loadPlatformLimits } from './drafts/platformLimits.js';
 import type { PlanRequest, PlanResult } from './planner/planner.js';
@@ -57,6 +59,8 @@ export interface Runtime {
   media: MediaLibrary;
   /** Puts a library item in one media slot of a post: a new version, no model call. */
   swapSlot(request: SwapSlotRequest): Promise<PostDetail>;
+  /** Renders post versions into images, carousel slides and videos (issue #9). */
+  renderer: Renderer;
 }
 
 export interface RuntimeOptions {
@@ -69,6 +73,8 @@ export interface RuntimeOptions {
   platformsFile?: string;
   /** The media store; built from MEDIA_STORE and its settings by default. */
   mediaStore?: MediaStore;
+  /** Replaces the ffmpeg call of video renders (tests). */
+  runFfmpeg?: (args: readonly string[]) => Promise<void>;
 }
 
 export async function createRuntime(
@@ -82,7 +88,7 @@ export async function createRuntime(
   const policy = budgetPolicyFrom(config);
 
   const brand = await bootstrapBrand(db, config, warn);
-  const budget = createStoreBudget(db, policy, brand.brand.id);
+  const budget = createStoreBudget(db, policy, brand.brand.id, { warn });
   const models = await loadStepModels(config, { budget, env, warn });
   const sources = await loadSourcesSetup(config, warn);
   const brandSources = sources.brands[brand.brand.slug] ?? [];
@@ -107,10 +113,26 @@ export async function createRuntime(
     mediaReuseDays: config.MEDIA_REUSE_DAYS,
     log,
   };
+  const mediaStore = options.mediaStore ?? mediaStoreFromConfig(config, env, warn);
   const media = createMediaLibrary({
     db,
-    store: options.mediaStore ?? mediaStoreFromConfig(config, env, warn),
+    store: mediaStore,
     limits: uploadLimitsFromConfig(config),
+  });
+  const renderer = createRenderer({
+    db,
+    brand: { id: brand.brand.id },
+    kit: brand.kit,
+    models: {
+      image: () => mediaModel(models, 'image'),
+      video: () => mediaModel(models, 'video'),
+      voice: () => mediaModel(models, 'voice'),
+    },
+    media,
+    store: mediaStore,
+    voiceId: config.RENDER_VOICE_ID ?? null,
+    log,
+    ...(options.runFfmpeg ? { runFfmpeg: options.runFfmpeg } : {}),
   });
   for (const slug of Object.keys(sources.brands)) {
     if (slug !== brand.brand.slug) {
@@ -160,5 +182,6 @@ export async function createRuntime(
     draftApproved: (now = new Date()) => draftApprovedTopics(drafter, weekStartOf(now)),
     media,
     swapSlot: (request) => swapSlotMedia(drafter, request),
+    renderer,
   };
 }

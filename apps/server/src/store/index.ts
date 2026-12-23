@@ -9,3 +9,4 @@ export * from './planRuns.js';
 export * from './sourceRuns.js';
 export * from './draftRuns.js';
 export * from './media.js';
+export * from './renders.js';

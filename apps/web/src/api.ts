@@ -3,6 +3,7 @@ import type {
   MediaListQuery,
   MediaListResponse,
   PostDetail,
+  RenderSet,
   SwapSlotBody,
   UpdateMediaInput,
   UpdateMediaResponse,
@@ -24,6 +25,7 @@ import {
   mediaItemSchema,
   mediaListResponseSchema,
   postDetailSchema,
+  renderResponseSchema,
   updateMediaResponseSchema,
   uploadMediaResponseSchema,
   brandInfoSchema,
@@ -174,4 +176,15 @@ export async function swapSlotMedia(postId: string, body: SwapSlotBody): Promise
     post: unknown;
   };
   return postDetailSchema.parse(response.post);
+}
+
+// --- Renders -----------------------------------------------------------------------
+
+export const renderFileUrl = (id: string) => `/api/renders/${id}/file`;
+
+/** Queues a render of the post's latest version; the worker draws it on its next sweep. */
+export async function requestRender(postId: string, requestedBy: string): Promise<RenderSet> {
+  return renderResponseSchema.parse(
+    await request(`/posts/${postId}/render`, json('POST', { requestedBy })),
+  ).render;
 }

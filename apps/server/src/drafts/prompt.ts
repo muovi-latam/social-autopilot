@@ -23,13 +23,13 @@ import {
 } from './platformLimits.js';
 
 /**
- * The drafter's prompt. The system prompt is a versioned file (prompts/draft.v1.md) with the
+ * The drafter's prompt. The system prompt is a versioned file (prompts/draft.v2.md) with the
  * platform's guidance (prompts/platforms/<platform>.md, distilled from the skills) and the
  * data-block rules filled in. Everything from outside the code (the brand kit, the topic, the
  * signals, a previous draft) goes into the user message inside data blocks.
  */
 
-export const DRAFT_PROMPT_VERSION = 'draft.v1';
+export const DRAFT_PROMPT_VERSION = 'draft.v2';
 
 const PROMPTS_DIR = resolve(import.meta.dirname, '..', '..', 'prompts');
 
@@ -221,6 +221,8 @@ export function buildDraftUserMessage(input: DraftPromptInput): string {
           thread: content.thread,
           slides: content.slides,
           hashtags: content.hashtags,
+          overlay: content.overlay,
+          script: content.script,
           template_id: templateId,
           media_plan: content.mediaPlan,
         }),

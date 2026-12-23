@@ -1,4 +1,12 @@
-import type { Budget, ModelStep, Models, TextModel } from '@social-autopilot/llm';
+import type {
+  Budget,
+  ImageModel,
+  ModelStep,
+  Models,
+  SpeechModel,
+  TextModel,
+  VideoModel,
+} from '@social-autopilot/llm';
 import { createStepModels, ModelConfigError } from '@social-autopilot/llm';
 import { loadModelsConfig } from '@social-autopilot/llm/node';
 import type { Config } from '../config.js';
@@ -16,7 +24,7 @@ export interface StepModelSet {
   source: string | null;
 }
 
-const ALL_STEPS: ModelStep[] = ['plan', 'draft', 'check', 'image', 'voice'];
+const ALL_STEPS: ModelStep[] = ['plan', 'draft', 'check', 'image', 'video', 'voice'];
 
 export async function loadStepModels(
   config: Pick<Config, 'MODELS_CONFIG' | 'NODE_ENV'>,
@@ -59,4 +67,33 @@ export function textModel(set: StepModelSet, step: 'plan' | 'draft' | 'check'): 
   if (model) return model;
   const why = set.problems[step]?.join('; ') ?? 'not configured';
   throw new ModelConfigError(`The ${step} step has no model: ${why}`);
+}
+
+/**
+ * A media step's model, or why it has none. A step that is not in the config at all has no
+ * model and no problem: generation is simply not set up for it.
+ */
+export function mediaModel(
+  set: StepModelSet,
+  step: 'image',
+): { model: ImageModel | null; problem: string | null };
+export function mediaModel(
+  set: StepModelSet,
+  step: 'video',
+): { model: VideoModel | null; problem: string | null };
+export function mediaModel(
+  set: StepModelSet,
+  step: 'voice',
+): { model: SpeechModel | null; problem: string | null };
+export function mediaModel(
+  set: StepModelSet,
+  step: 'image' | 'video' | 'voice',
+): { model: ImageModel | VideoModel | SpeechModel | null; problem: string | null } {
+  const model = set.models[step];
+  if (model) return { model, problem: null };
+  const problems = set.problems[step];
+  return {
+    model: null,
+    problem: problems?.length ? problems.join('; ') : `the ${step} step is not configured`,
+  };
 }

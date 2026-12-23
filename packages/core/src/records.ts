@@ -13,6 +13,7 @@ import {
   mediaPlanSchema,
   slideSchema,
 } from './drafting.js';
+import { combinedCheckSchema, renderSetSchema } from './rendering.js';
 import { isWeekStart } from './week.js';
 
 /**
@@ -111,6 +112,15 @@ export const mediaRefSchema = z.object({
 });
 export type MediaRef = z.infer<typeof mediaRefSchema>;
 
+/** One beat of a short video's script: the spoken line and the few words shown on screen. */
+export const scriptBeatSchema = z.object({
+  /** What is said (the voice reads it; it is burned in as captions). */
+  say: z.string(),
+  /** Up to six words shown big for the beat; the first beat's is the hook card. */
+  onScreen: z.string().nullable().default(null),
+});
+export type ScriptBeat = z.infer<typeof scriptBeatSchema>;
+
 /**
  * What a version says on its post's platform. `text` is the whole text as posted (hashtags
  * included; an X thread's posts separated by a line holding only `---`); the optional parts
@@ -118,7 +128,10 @@ export type MediaRef = z.infer<typeof mediaRefSchema>;
  */
 export const postContentSchema = z.object({
   text: z.string(),
-  /** Rendered files; empty until rendering exists (issue #9). */
+  /**
+   * Kept for compatibility and always empty: rendered files are stored with the version's
+   * render sets (issue #9), because a version is immutable and its renders come later.
+   */
   media: z.array(mediaRefSchema).default([]),
   /** YouTube: the video title. */
   title: z.string().optional(),
@@ -127,8 +140,12 @@ export const postContentSchema = z.object({
   /** Carousels: the copy of each slide. */
   slides: z.array(slideSchema).optional(),
   hashtags: z.array(z.string()).optional(),
-  /** The template and where each picture will come from; nothing is rendered yet. */
+  /** The template and where each picture will come from. */
   mediaPlan: mediaPlanSchema.optional(),
+  /** The words drawn on the picture, by the template's text slot id (image and video templates). */
+  overlay: z.record(z.string(), z.string()).optional(),
+  /** Videos: the script, one beat per spoken line. */
+  script: z.array(scriptBeatSchema).optional(),
 });
 export type PostContent = z.infer<typeof postContentSchema>;
 
@@ -176,10 +193,22 @@ export const postSchema = z.object({
 });
 export type Post = z.infer<typeof postSchema>;
 
-/** A post with everything needed to audit it: versions, who approved what, its signals. */
+/**
+ * A post with everything needed to audit it: versions, who approved what, its signals, and its
+ * render sets (newest first).
+ */
 export const postDetailSchema = postSchema.extend({
-  versions: z.array(postVersionSchema.extend({ approvals: z.array(approvalSchema) })),
+  versions: z.array(
+    postVersionSchema.extend({
+      approvals: z.array(approvalSchema),
+      /** What rendering this version cost (generated media and voice), from the cost log, USD. */
+      renderCostUsd: z.number().nonnegative().default(0),
+      /** The drafting checks plus those of the version's latest finished render. */
+      allChecks: z.array(combinedCheckSchema).default([]),
+    }),
+  ),
   signalIds: z.array(uuid),
+  renders: z.array(renderSetSchema).default([]),
 });
 export type PostDetail = z.infer<typeof postDetailSchema>;
 
@@ -231,6 +260,8 @@ export const costEntrySchema = z.object({
   unit: z.string(),
   usd: z.number().nonnegative(),
   postId: uuid.nullable(),
+  /** The version a render cost was spent on. */
+  postVersionId: uuid.nullable().default(null),
   topicId: uuid.nullable(),
   createdAt: timestamp,
 });
@@ -246,6 +277,7 @@ export const recordCostSchema = z.object({
   unit: z.string().trim().min(1).default('tokens'),
   usd: z.number().nonnegative(),
   postId: uuid.nullish(),
+  postVersionId: uuid.nullish(),
   topicId: uuid.nullish(),
   /** The reservation this call was made under; recording the cost settles it. */
   reservationId: uuid.nullish(),

@@ -6,4 +6,5 @@ export * from './records.js';
 export * from './week.js';
 export * from './planning.js';
 export * from './draftsApi.js';
+export * from './rendering.js';
 export * from './brandKit/index.js';

@@ -13,6 +13,7 @@ import { addDays, plannedTopicPayloadSchema, weekStartOf } from '@social-autopil
 import { draftTopic, fetchDrafts, redraftPost, swapSlotMedia } from './api';
 import { MediaPicker } from './MediaPicker';
 import { MediaThumb } from './MediaThumb';
+import { RenderPreview } from './RenderPreview';
 
 const REVIEWER_KEY = 'social-autopilot.reviewer';
 
@@ -67,6 +68,18 @@ export function DraftsPage({ onSpend }: { onSpend: () => void }) {
     void reload(controller.signal);
     return () => controller.abort();
   }, [reload]);
+
+  // While a render is queued or running, look again every 10 seconds.
+  const rendering =
+    load.kind === 'ready' &&
+    load.data.topics.some((t) =>
+      t.posts.some((p) => p.renders.some((r) => r.status === 'queued' || r.status === 'rendering')),
+    );
+  useEffect(() => {
+    if (!rendering) return;
+    const timer = setInterval(() => void reload(), 10_000);
+    return () => clearInterval(timer);
+  }, [rendering, reload]);
 
   const moveWeek = (days: number) => {
     setLoad({ kind: 'loading' });
@@ -332,6 +345,9 @@ function PostDraft({
         </span>
       </div>
 
+      {latest && (
+        <RenderPreview post={post} version={latest} reviewer={reviewer} onChange={onChange} />
+      )}
       {latest ? (
         <VersionBody version={latest} post={post} reviewer={reviewer} onChange={onChange} />
       ) : (

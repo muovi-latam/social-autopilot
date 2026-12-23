@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 import { createDatabase } from './db/database.js';
 import { COLLECT_SOURCES_QUEUE, runCollectSources } from './jobs/collectSources.js';
 import { DRAFT_APPROVED_QUEUE, runDraftApproved } from './jobs/draftApproved.js';
+import { RENDER_POSTS_QUEUE, runRenderPosts } from './jobs/renderPosts.js';
 import { WEEKLY_PLAN_QUEUE, runWeeklyPlan } from './jobs/weeklyPlan.js';
 import { createRuntime } from './runtime.js';
 
@@ -33,10 +34,17 @@ await boss.work(DRAFT_APPROVED_QUEUE, async () => {
   await runDraftApproved(runtime);
 });
 
+await boss.createQueue(RENDER_POSTS_QUEUE);
+await boss.schedule(RENDER_POSTS_QUEUE, config.RENDER_SWEEP_CRON, null, { tz });
+await boss.work(RENDER_POSTS_QUEUE, async () => {
+  await runRenderPosts(runtime);
+});
+
 console.log(
   `worker started (${tz}): ${COLLECT_SOURCES_QUEUE} at "${runtime.sources.cron}", ` +
     `${WEEKLY_PLAN_QUEUE} at "${config.WEEKLY_PLAN_CRON}", ` +
-    `${DRAFT_APPROVED_QUEUE} at "${config.DRAFT_SWEEP_CRON}"`,
+    `${DRAFT_APPROVED_QUEUE} at "${config.DRAFT_SWEEP_CRON}", ` +
+    `${RENDER_POSTS_QUEUE} at "${config.RENDER_SWEEP_CRON}"`,
 );
 
 const shutdown = async () => {

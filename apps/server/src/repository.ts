@@ -37,7 +37,7 @@ type RuntimeView = Pick<
   Runtime,
   'brand' | 'plan' | 'collect' | 'nextWeekStart' | 'draft' | 'redraft'
 > &
-  Partial<Pick<Runtime, 'media' | 'swapSlot'>>;
+  Partial<Pick<Runtime, 'media' | 'swapSlot' | 'renderer'>>;
 
 export function createRepository(
   db: Kysely<Database>,
@@ -60,8 +60,27 @@ export function createRepository(
     if (brandId !== brand.id) throw notFound('loaded brand', brandId);
   };
 
-  const { media, swapSlot } = runtime;
+  const { media, swapSlot, renderer } = runtime;
   return {
+    ...(renderer
+      ? {
+          renders: {
+            async list(postId) {
+              const post = await getPost(db, postId);
+              if (!post) return null;
+              return {
+                renders: post.renders,
+                costByVersion: Object.fromEntries(
+                  post.versions.map((v) => [v.id, v.renderCostUsd]),
+                ),
+              };
+            },
+            queue: (postId, requestedBy) => renderer.queue(postId, requestedBy),
+            fileSize: (fileId) => renderer.fileSize(fileId),
+            open: (fileId, range) => renderer.open(fileId, range),
+          },
+        }
+      : {}),
     ...(media && swapSlot
       ? {
           media: {

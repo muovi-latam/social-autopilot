@@ -10,6 +10,7 @@ import type {
   PostFormat,
   PostStatus,
   PublishMode,
+  RenderStatus,
   TopicStatus,
 } from '@social-autopilot/core';
 
@@ -110,6 +111,7 @@ export interface CostEntriesTable {
   cost: ColumnType<string, string | number, string | number>;
   currency: Generated<string>;
   post_id: string | null;
+  post_version_id: ColumnType<string | null, string | null | undefined, string | null>;
   topic_id: string | null;
   created_at: CreatedAt;
 }
@@ -121,6 +123,8 @@ export interface BudgetReservationsTable {
   step: string;
   estimate_usd: ColumnType<string, string | number, string | number>;
   cost_entry_id: string | null;
+  post_id: ColumnType<string | null, string | null | undefined, string | null>;
+  post_version_id: ColumnType<string | null, string | null | undefined, string | null>;
   settled_at: Timestamp | null;
   released_at: Timestamp | null;
   expires_at: Generated<Date>;
@@ -230,6 +234,53 @@ export interface MediaUsagesTable {
   created_at: CreatedAt;
 }
 
+export interface RenderSetsTable {
+  id: Generated<string>;
+  brand_id: string;
+  post_id: string;
+  post_version_id: string;
+  trigger: 'version' | 'retry';
+  requested_by: string | null;
+  status: Generated<RenderStatus>;
+  reason: string | null;
+  slots: ColumnType<unknown, string | null | undefined, string | null>;
+  checks: ColumnType<unknown, string | undefined, string>;
+  ai_badge: Generated<boolean>;
+  voice: Generated<boolean>;
+  locked_until: Timestamp | null;
+  queued_at: CreatedAt;
+  started_at: Timestamp | null;
+  finished_at: Timestamp | null;
+}
+
+export interface RendersTable {
+  id: Generated<string>;
+  render_set_id: string;
+  post_version_id: string;
+  kind: 'image' | 'video';
+  index: number;
+  storage_key: string;
+  mime: 'image/png' | 'video/mp4';
+  width: number;
+  height: number;
+  duration_seconds: ColumnType<string | null, string | number | null, string | number | null>;
+  size_bytes: ColumnType<string, string | number, string | number>;
+  report: ColumnType<unknown, string | undefined, string>;
+  created_at: CreatedAt;
+}
+
+export interface RenderVideoJobsTable {
+  id: Generated<string>;
+  render_set_id: string;
+  slot_index: number;
+  job: ColumnType<unknown, string, string>;
+  status: Generated<'pending' | 'done' | 'failed'>;
+  media_id: string | null;
+  error: string | null;
+  created_at: CreatedAt;
+  finished_at: Timestamp | null;
+}
+
 export interface Database {
   brands: BrandsTable;
   signals: SignalsTable;
@@ -246,4 +297,7 @@ export interface Database {
   draft_runs: DraftRunsTable;
   media_items: MediaItemsTable;
   media_usages: MediaUsagesTable;
+  render_sets: RenderSetsTable;
+  renders: RendersTable;
+  render_video_jobs: RenderVideoJobsTable;
 }

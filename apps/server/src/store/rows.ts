@@ -100,6 +100,7 @@ export const toCostEntry = (row: Selectable<CostEntriesTable>): CostEntry => ({
   unit: row.unit,
   usd: Number(row.cost),
   postId: row.post_id,
+  postVersionId: row.post_version_id,
   topicId: row.topic_id,
   createdAt: iso(row.created_at),
 });
