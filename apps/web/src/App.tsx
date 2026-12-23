@@ -73,7 +73,7 @@ export function App() {
             <p className="text-lg font-semibold">{brand?.name ?? 'social-autopilot'}</p>
             <BudgetBadge budget={budget} />
           </div>
-          <nav aria-label="Main" className="flex gap-4">
+          <nav aria-label="Main" className="flex flex-wrap gap-x-4 gap-y-1">
             {link('topics', 'Topics')}
             {link('drafts', 'Drafts')}
             {link('library', 'Library')}
