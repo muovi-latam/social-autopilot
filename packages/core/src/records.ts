@@ -1,0 +1,243 @@
+import { z } from 'zod';
+import {
+  approvalDecisionSchema,
+  platformSchema,
+  postFormatSchema,
+  postStatusSchema,
+  publishModeSchema,
+  topicStatusSchema,
+} from './domain.js';
+import { isWeekStart } from './week.js';
+
+/**
+ * The records of the weekly loop (docs/design.md §1) and the inputs that write them.
+ * Records are what the server returns; inputs are what it accepts. Both are plain data.
+ */
+
+const uuid = z.string().uuid();
+const timestamp = z.string().datetime({ offset: true });
+/** A calendar date, `YYYY-MM-DD`. */
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD');
+/** A Monday, `YYYY-MM-DD`: weeks start on Monday 00:00 UTC. */
+export const weekStartSchema = isoDate.refine(isWeekStart, 'week_start must be a Monday');
+/** Who did something: a person's name or email, or an automated step such as `planner`. */
+const actor = z.string().trim().min(1, 'required');
+
+// --- Signals -----------------------------------------------------------------
+
+export const signalSchema = z.object({
+  id: uuid,
+  brandId: uuid,
+  source: z.string(),
+  externalKey: z.string().nullable(),
+  summary: z.string(),
+  sourceUrl: z.string().nullable(),
+  payload: z.record(z.string(), z.unknown()),
+  observedAt: timestamp,
+  createdAt: timestamp,
+});
+export type Signal = z.infer<typeof signalSchema>;
+
+export const newSignalSchema = z.object({
+  brandId: uuid,
+  /** The connector that produced it: `repository`, `news`, `competitors`, `manual`… */
+  source: z.string().trim().min(1),
+  /**
+   * The source's own id for the item (a PR number, an article URL). With it, collecting
+   * the same item twice stores it once.
+   */
+  externalKey: z.string().trim().min(1).nullish(),
+  summary: z.string().trim().min(1),
+  sourceUrl: z.string().url().nullish(),
+  payload: z.record(z.string(), z.unknown()).default({}),
+  observedAt: timestamp,
+});
+export type NewSignal = z.input<typeof newSignalSchema>;
+
+// --- Topics ------------------------------------------------------------------
+
+export const topicSchema = z.object({
+  id: uuid,
+  brandId: uuid,
+  weekStart: isoDate,
+  title: z.string(),
+  format: postFormatSchema,
+  audience: z.string().nullable(),
+  plannedFor: isoDate.nullable(),
+  status: topicStatusSchema,
+  signalIds: z.array(uuid),
+  decidedBy: z.string().nullable(),
+  decidedAt: timestamp.nullable(),
+  decisionNote: z.string().nullable(),
+  payload: z.record(z.string(), z.unknown()),
+  createdAt: timestamp,
+});
+export type Topic = z.infer<typeof topicSchema>;
+
+export const proposeTopicSchema = z.object({
+  brandId: uuid,
+  weekStart: weekStartSchema,
+  title: z.string().trim().min(1),
+  format: postFormatSchema,
+  audience: z.string().trim().min(1).nullish(),
+  plannedFor: isoDate.nullish(),
+  /** The signals the topic came from; they must belong to the same brand. */
+  signalIds: z.array(uuid).default([]),
+  payload: z.record(z.string(), z.unknown()).default({}),
+});
+export type ProposeTopicInput = z.input<typeof proposeTopicSchema>;
+
+export const decideTopicSchema = z.object({
+  topicId: uuid,
+  decision: z.enum(['approved', 'rejected']),
+  decidedBy: actor,
+  note: z.string().trim().min(1).nullish(),
+});
+export type DecideTopicInput = z.input<typeof decideTopicSchema>;
+
+// --- Posts and versions ------------------------------------------------------
+
+export const mediaRefSchema = z.object({
+  kind: z.enum(['image', 'video']),
+  /** Where the rendered file is stored (a path or URL in the deployment's storage). */
+  ref: z.string().min(1),
+  alt: z.string().nullish(),
+});
+export type MediaRef = z.infer<typeof mediaRefSchema>;
+
+/** What a version says on its post's platform. */
+export const postContentSchema = z.object({
+  text: z.string(),
+  media: z.array(mediaRefSchema).default([]),
+});
+export type PostContent = z.infer<typeof postContentSchema>;
+
+export const approvalSchema = z.object({
+  id: uuid,
+  postId: uuid,
+  postVersionId: uuid,
+  approver: z.string(),
+  decision: approvalDecisionSchema,
+  note: z.string().nullable(),
+  createdAt: timestamp,
+});
+export type Approval = z.infer<typeof approvalSchema>;
+
+export const postVersionSchema = z.object({
+  id: uuid,
+  postId: uuid,
+  versionNumber: z.number().int().positive(),
+  content: postContentSchema,
+  /** A layout from the brand kit's `templates/`, by id. */
+  templateId: z.string().nullable(),
+  createdBy: z.string(),
+  /** The plain-language instruction that produced this version ("make the hook shorter"). */
+  instruction: z.string().nullable(),
+  createdAt: timestamp,
+});
+export type PostVersion = z.infer<typeof postVersionSchema>;
+
+export const postSchema = z.object({
+  id: uuid,
+  brandId: uuid,
+  topicId: uuid.nullable(),
+  platform: platformSchema,
+  format: postFormatSchema,
+  status: postStatusSchema,
+  publishMode: publishModeSchema,
+  scheduledAt: timestamp.nullable(),
+  publishedAt: timestamp.nullable(),
+  externalId: z.string().nullable(),
+  createdAt: timestamp,
+});
+export type Post = z.infer<typeof postSchema>;
+
+/** A post with everything needed to audit it: versions, who approved what, its signals. */
+export const postDetailSchema = postSchema.extend({
+  versions: z.array(postVersionSchema.extend({ approvals: z.array(approvalSchema) })),
+  signalIds: z.array(uuid),
+});
+export type PostDetail = z.infer<typeof postDetailSchema>;
+
+const versionFields = {
+  content: postContentSchema,
+  templateId: z.string().trim().min(1).nullish(),
+  createdBy: actor,
+  instruction: z.string().trim().min(1).nullish(),
+};
+
+export const createPostSchema = z.object({
+  topicId: uuid,
+  platform: platformSchema,
+  /** Defaults to the topic's format. */
+  format: postFormatSchema.optional(),
+  publishMode: publishModeSchema.default('manual'),
+  ...versionFields,
+});
+export type CreatePostInput = z.input<typeof createPostSchema>;
+
+export const addVersionSchema = z.object({ postId: uuid, ...versionFields });
+export type AddVersionInput = z.input<typeof addVersionSchema>;
+
+export const reviewVersionSchema = z.object({
+  postVersionId: uuid,
+  approver: actor,
+  note: z.string().trim().min(1).nullish(),
+});
+export type ReviewVersionInput = z.input<typeof reviewVersionSchema>;
+
+export const schedulePostSchema = z.object({ postId: uuid, scheduledAt: timestamp });
+export type SchedulePostInput = z.input<typeof schedulePostSchema>;
+
+// --- Costs -------------------------------------------------------------------
+
+/** The steps that spend money; each can be switched off on its own. */
+export const costStepSchema = z.enum(['collect', 'plan', 'draft', 'check', 'render']);
+export type CostStep = z.infer<typeof costStepSchema>;
+
+export const costEntrySchema = z.object({
+  id: uuid,
+  brandId: uuid,
+  step: z.string(),
+  provider: z.string(),
+  model: z.string().nullable(),
+  units: z.number().nonnegative(),
+  unit: z.string(),
+  usd: z.number().nonnegative(),
+  postId: uuid.nullable(),
+  topicId: uuid.nullable(),
+  createdAt: timestamp,
+});
+export type CostEntry = z.infer<typeof costEntrySchema>;
+
+export const recordCostSchema = z.object({
+  brandId: uuid,
+  step: costStepSchema,
+  provider: z.string().trim().min(1),
+  model: z.string().trim().min(1).nullish(),
+  units: z.number().nonnegative(),
+  /** What `units` counts: `tokens`, `images`, `seconds`, `requests`… */
+  unit: z.string().trim().min(1).default('tokens'),
+  usd: z.number().nonnegative(),
+  postId: uuid.nullish(),
+  topicId: uuid.nullish(),
+  /** The reservation this call was made under; recording the cost settles it. */
+  reservationId: uuid.nullish(),
+  /** When the call happened; defaults to now. */
+  occurredAt: timestamp.optional(),
+});
+export type RecordCostInput = z.input<typeof recordCostSchema>;
+
+export const budgetStatusSchema = z.object({
+  brandId: uuid,
+  weekStart: isoDate,
+  /** False when AI_ENABLED is off: every paid call is refused. */
+  enabled: z.boolean(),
+  disabledSteps: z.array(costStepSchema),
+  capUsd: z.number().nonnegative(),
+  spentUsd: z.number().nonnegative(),
+  /** Held by calls in flight that have not recorded their cost yet. */
+  reservedUsd: z.number().nonnegative(),
+  remainingUsd: z.number().nonnegative(),
+});
+export type BudgetStatus = z.infer<typeof budgetStatusSchema>;

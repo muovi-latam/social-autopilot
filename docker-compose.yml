@@ -22,6 +22,9 @@ services:
     environment: &server-env
       DATABASE_URL: postgres://${POSTGRES_USER:-autopilot}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-autopilot}
       WEEKLY_PLAN_CRON: ${WEEKLY_PLAN_CRON:-0 9 * * 1}
+      WEEKLY_BUDGET_USD: ${WEEKLY_BUDGET_USD:-5}
+      AI_ENABLED: ${AI_ENABLED:-true}
+      AI_DISABLED_STEPS: ${AI_DISABLED_STEPS:-}
     depends_on:
       postgres: { condition: service_healthy }
 

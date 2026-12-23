@@ -2,7 +2,7 @@
 
 A self-hosted system that plans, drafts and publishes a business's social media every week, from what is actually happening in that business and its market.
 
-> **Status: early development.** The project skeleton and the brand-kit format are in place; the weekly loop is not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
+> **Status: early development.** The project skeleton, the brand-kit format, the data model and the weekly budget are in place; the weekly loop is not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
 
 ## What it does
 
@@ -76,7 +76,24 @@ The server and the worker read `.env` from the repository root; the web app prox
 | `npm run test` | Vitest, every workspace |
 | `npm run db:migrate` | Applies pending migrations to `DATABASE_URL` |
 
-CI runs install, typecheck, lint, test and build on every push and pull request.
+The database tests run against a real Postgres named by `TEST_DATABASE_URL`; each test file creates its own schema, applies the migrations and drops it at the end. Without the variable they are skipped with a warning. Use a throwaway database:
+
+```sh
+docker run -d --rm --name sa-test-pg -e POSTGRES_PASSWORD=pg -p 5433:5432 postgres:16-alpine
+TEST_DATABASE_URL=postgres://postgres:pg@localhost:5433/postgres npm run test
+```
+
+CI runs install, typecheck, lint, test (with a Postgres 16 service, so the database tests run) and build on every push and pull request.
+
+### Budget
+
+Every AI and paid data call is logged in `cost_entries` with its provider, model, units and cost in US dollars. Before a call, a step reserves its estimate against the brand's weekly cap; the reservation is refused when spent plus reserved plus the estimate would pass the cap, or when a switch is off. Weeks start on Monday 00:00 UTC. `GET /budget?brandId=…` returns the cap, what was spent and reserved, what remains, and the switches.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `WEEKLY_BUDGET_USD` | `5` | Weekly cap per brand, in US dollars |
+| `AI_ENABLED` | `true` | `false` refuses every AI and paid data call; editing and publishing keep working |
+| `AI_DISABLED_STEPS` | (none) | Steps to refuse, comma-separated: `collect`, `plan`, `draft`, `check`, `render` |
 
 ## Licence
 

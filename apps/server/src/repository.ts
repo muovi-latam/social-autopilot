@@ -1,11 +1,13 @@
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import type { AppDeps } from './app.js';
+import type { BudgetPolicy } from './config.js';
 import type { Database } from './db/types.js';
+import { brandExists, budgetStatus } from './store/index.js';
 
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
-export function createRepository(db: Kysely<Database>): AppDeps {
+export function createRepository(db: Kysely<Database>, policy: BudgetPolicy): AppDeps {
   return {
     async ping() {
       await sql`select 1`.execute(db);
@@ -30,6 +32,10 @@ export function createRepository(db: Kysely<Database>): AppDeps {
         publishedAt: iso(row.published_at),
         createdAt: row.created_at.toISOString(),
       }));
+    },
+    async getBudget(brandId) {
+      if (!(await brandExists(db, brandId))) return null;
+      return budgetStatus(db, policy, brandId);
     },
   };
 }

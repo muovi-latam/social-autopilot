@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { PostSummary } from '@social-autopilot/core';
-import { postListResponseSchema } from '@social-autopilot/core';
+import type { BudgetStatus, PostSummary } from '@social-autopilot/core';
+import { budgetStatusSchema, postListResponseSchema } from '@social-autopilot/core';
 import type { AppDeps } from '../app.js';
 import { buildApp } from '../app.js';
 
@@ -17,9 +17,21 @@ const post: PostSummary = {
   createdAt: '2026-01-01T09:00:00.000Z',
 };
 
+const budget: BudgetStatus = {
+  brandId: post.brandId,
+  weekStart: '2026-01-05',
+  enabled: true,
+  disabledSteps: ['render'],
+  capUsd: 5,
+  spentUsd: 1.25,
+  reservedUsd: 0.5,
+  remainingUsd: 3.25,
+};
+
 const deps = (overrides: Partial<AppDeps> = {}): AppDeps => ({
   ping: async () => undefined,
   listPosts: async () => [post],
+  getBudget: async (brandId) => (brandId === post.brandId ? budget : null),
   ...overrides,
 });
 
@@ -41,5 +53,24 @@ describe('HTTP API', () => {
     const response = await buildApp(deps()).inject({ method: 'GET', url: '/posts' });
     expect(response.statusCode).toBe(200);
     expect(postListResponseSchema.parse(response.json())).toEqual({ posts: [post] });
+  });
+
+  it('GET /budget returns the brand week: cap, spent, remaining, switches', async () => {
+    const response = await buildApp(deps()).inject({
+      method: 'GET',
+      url: `/budget?brandId=${post.brandId}`,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(budgetStatusSchema.parse(response.json())).toEqual(budget);
+  });
+
+  it('GET /budget needs a brand id and a known brand', async () => {
+    const app = buildApp(deps());
+    expect((await app.inject({ method: 'GET', url: '/budget' })).statusCode).toBe(400);
+    const unknown = await app.inject({
+      method: 'GET',
+      url: '/budget?brandId=00000000-0000-4000-8000-000000000009',
+    });
+    expect(unknown.statusCode).toBe(404);
   });
 });

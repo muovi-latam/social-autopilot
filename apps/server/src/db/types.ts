@@ -11,6 +11,8 @@ import type {
 type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
 type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
 type Json = ColumnType<unknown, string, string>;
+/** A `date` column, read as `YYYY-MM-DD` (see database.ts). */
+type DateOnly = ColumnType<string, string, string>;
 
 export interface BrandsTable {
   id: Generated<string>;
@@ -24,6 +26,7 @@ export interface SignalsTable {
   id: Generated<string>;
   brand_id: string;
   source: string;
+  external_key: string | null;
   summary: string;
   source_url: string | null;
   payload: Json;
@@ -34,11 +37,11 @@ export interface SignalsTable {
 export interface TopicsTable {
   id: Generated<string>;
   brand_id: string;
-  week_start: ColumnType<Date, Date | string, Date | string>;
+  week_start: DateOnly;
   title: string;
   format: PostFormat;
   audience: string | null;
-  planned_for: ColumnType<Date | null, Date | string | null, Date | string | null>;
+  planned_for: ColumnType<string | null, string | null | undefined, string | null>;
   status: Generated<TopicStatus>;
   decided_by: string | null;
   decided_at: Timestamp | null;
@@ -73,7 +76,9 @@ export interface PostVersionsTable {
   post_id: string;
   version_number: number;
   content: Json;
+  template_id: string | null;
   created_by: string;
+  instruction: string | null;
   created_at: CreatedAt;
 }
 
@@ -102,6 +107,19 @@ export interface CostEntriesTable {
   created_at: CreatedAt;
 }
 
+export interface BudgetReservationsTable {
+  id: Generated<string>;
+  brand_id: string;
+  week_start: DateOnly;
+  step: string;
+  estimate_usd: ColumnType<string, string | number, string | number>;
+  cost_entry_id: string | null;
+  settled_at: Timestamp | null;
+  released_at: Timestamp | null;
+  expires_at: Generated<Date>;
+  created_at: CreatedAt;
+}
+
 export interface Database {
   brands: BrandsTable;
   signals: SignalsTable;
@@ -111,4 +129,5 @@ export interface Database {
   post_versions: PostVersionsTable;
   approvals: ApprovalsTable;
   cost_entries: CostEntriesTable;
+  budget_reservations: BudgetReservationsTable;
 }

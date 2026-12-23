@@ -1,0 +1,289 @@
+import type { Kysely, Transaction } from 'kysely';
+import type {
+  AddVersionInput,
+  Approval,
+  CreatePostInput,
+  PostDetail,
+  PostVersion,
+  ReviewVersionInput,
+  SchedulePostInput,
+} from '@social-autopilot/core';
+import {
+  addVersionSchema,
+  createPostSchema,
+  reviewVersionSchema,
+  schedulePostSchema,
+} from '@social-autopilot/core';
+import type { Database } from '../db/types.js';
+import { StoreError, notFound } from './errors.js';
+import { toApproval, toPost, toVersion } from './rows.js';
+
+/**
+ * Posts, their versions and their approvals (docs/design.md §1 steps 4–7, §7).
+ *
+ * Every rule here is checked in code and enforced again by the triggers in migration 0001:
+ * a post leaves draft only with an approval of its latest version, and a new version sends
+ * an approved or scheduled post back to draft.
+ */
+
+type Db = Kysely<Database>;
+
+async function lockPost(trx: Transaction<Database>, postId: string) {
+  const post = await trx
+    .selectFrom('posts')
+    .selectAll()
+    .where('id', '=', postId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!post) throw notFound('post', postId);
+  return post;
+}
+
+async function latestVersion(db: Db, postId: string) {
+  return db
+    .selectFrom('post_versions')
+    .selectAll()
+    .where('post_id', '=', postId)
+    .orderBy('version_number', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+}
+
+async function insertVersion(
+  trx: Transaction<Database>,
+  postId: string,
+  versionNumber: number,
+  data: {
+    content: PostVersion['content'];
+    templateId?: string | null;
+    createdBy: string;
+    instruction?: string | null;
+  },
+) {
+  return trx
+    .insertInto('post_versions')
+    .values({
+      post_id: postId,
+      version_number: versionNumber,
+      content: JSON.stringify(data.content),
+      template_id: data.templateId ?? null,
+      created_by: data.createdBy,
+      instruction: data.instruction ?? null,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function getPost(db: Db, postId: string): Promise<PostDetail | null> {
+  const post = await db.selectFrom('posts').selectAll().where('id', '=', postId).executeTakeFirst();
+  if (!post) return null;
+  const [versions, approvals, signals] = await Promise.all([
+    db
+      .selectFrom('post_versions')
+      .selectAll()
+      .where('post_id', '=', postId)
+      .orderBy('version_number')
+      .execute(),
+    db
+      .selectFrom('approvals')
+      .selectAll()
+      .where('post_id', '=', postId)
+      .orderBy('created_at')
+      .execute(),
+    post.topic_id
+      ? db
+          .selectFrom('topic_signals')
+          .select('signal_id')
+          .where('topic_id', '=', post.topic_id)
+          .orderBy('signal_id')
+          .execute()
+      : Promise.resolve([]),
+  ]);
+  return {
+    ...toPost(post),
+    versions: versions.map((version) => ({
+      ...toVersion(version),
+      approvals: approvals
+        .filter((approval) => approval.post_version_id === version.id)
+        .map(toApproval),
+    })),
+    signalIds: signals.map((row) => row.signal_id),
+  };
+}
+
+async function requirePost(db: Db, postId: string): Promise<PostDetail> {
+  const post = await getPost(db, postId);
+  if (!post) throw notFound('post', postId);
+  return post;
+}
+
+/** Drafts a post for one platform from an approved topic, with its first version. */
+export async function createPost(db: Db, input: CreatePostInput): Promise<PostDetail> {
+  const data = createPostSchema.parse(input);
+  return db.transaction().execute(async (trx) => {
+    const topic = await trx
+      .selectFrom('topics')
+      .selectAll()
+      .where('id', '=', data.topicId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!topic) throw notFound('topic', data.topicId);
+    if (topic.status !== 'approved' && topic.status !== 'drafted') {
+      throw new StoreError(
+        'not_approved',
+        `topic ${data.topicId} is ${topic.status}; only approved topics are drafted`,
+      );
+    }
+    const post = await trx
+      .insertInto('posts')
+      .values({
+        brand_id: topic.brand_id,
+        topic_id: topic.id,
+        platform: data.platform,
+        format: data.format ?? topic.format,
+        publish_mode: data.publishMode,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await insertVersion(trx, post.id, 1, data);
+    if (topic.status === 'approved') {
+      await trx
+        .updateTable('topics')
+        .set({ status: 'drafted', updated_at: new Date() })
+        .where('id', '=', topic.id)
+        .execute();
+    }
+    return requirePost(trx, post.id);
+  });
+}
+
+/**
+ * Adds a version (an edit, by hand or from an instruction). An approved or scheduled post
+ * goes back to draft (trigger), and so does a rejected one (here). Published posts are final.
+ */
+export async function addVersion(db: Db, input: AddVersionInput): Promise<PostVersion> {
+  const data = addVersionSchema.parse(input);
+  return db.transaction().execute(async (trx) => {
+    const post = await lockPost(trx, data.postId);
+    if (post.status === 'published') {
+      throw new StoreError('conflict', `post ${post.id} is already published`);
+    }
+    const latest = await latestVersion(trx, post.id);
+    const version = await insertVersion(trx, post.id, (latest?.version_number ?? 0) + 1, data);
+    if (post.status === 'rejected' || post.status === 'failed') {
+      await trx
+        .updateTable('posts')
+        .set({ status: 'draft', updated_at: new Date() })
+        .where('id', '=', post.id)
+        .execute();
+    }
+    return toVersion(version);
+  });
+}
+
+/** Loads the version under review and its post (locked), and refuses anything but the latest. */
+async function lockForReview(trx: Transaction<Database>, postVersionId: string) {
+  const version = await trx
+    .selectFrom('post_versions')
+    .select(['id', 'post_id', 'version_number'])
+    .where('id', '=', postVersionId)
+    .executeTakeFirst();
+  if (!version) throw notFound('post version', postVersionId);
+  const post = await lockPost(trx, version.post_id);
+  const latest = await latestVersion(trx, post.id);
+  if (latest?.id !== version.id) {
+    throw new StoreError(
+      'conflict',
+      `version ${version.version_number} is not the latest (${latest?.version_number}); review the latest version`,
+    );
+  }
+  return { version, post };
+}
+
+/** A person approves the latest version of a draft post; the post becomes approved. */
+export async function approveVersion(db: Db, input: ReviewVersionInput): Promise<Approval> {
+  const data = reviewVersionSchema.parse(input);
+  return db.transaction().execute(async (trx) => {
+    const { version, post } = await lockForReview(trx, data.postVersionId);
+    if (post.status !== 'draft') {
+      throw new StoreError('conflict', `post ${post.id} is ${post.status}, not draft`);
+    }
+    const approval = await trx
+      .insertInto('approvals')
+      .values({
+        post_id: post.id,
+        post_version_id: version.id,
+        approver: data.approver,
+        decision: 'approved',
+        note: data.note ?? null,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await trx
+      .updateTable('posts')
+      .set({ status: 'approved', updated_at: new Date() })
+      .where('id', '=', post.id)
+      .execute();
+    return toApproval(approval);
+  });
+}
+
+/** A person rejects the latest version; the post stops until a new version is drafted. */
+export async function rejectVersion(db: Db, input: ReviewVersionInput): Promise<Approval> {
+  const data = reviewVersionSchema.parse(input);
+  return db.transaction().execute(async (trx) => {
+    const { version, post } = await lockForReview(trx, data.postVersionId);
+    if (!['draft', 'approved', 'scheduled'].includes(post.status)) {
+      throw new StoreError('conflict', `post ${post.id} is ${post.status}`);
+    }
+    const approval = await trx
+      .insertInto('approvals')
+      .values({
+        post_id: post.id,
+        post_version_id: version.id,
+        approver: data.approver,
+        decision: 'rejected',
+        note: data.note ?? null,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await trx
+      .updateTable('posts')
+      .set({ status: 'rejected', updated_at: new Date() })
+      .where('id', '=', post.id)
+      .execute();
+    return toApproval(approval);
+  });
+}
+
+/** Schedules (or reschedules) an approved post. Refused without an approval of the latest version. */
+export async function schedulePost(db: Db, input: SchedulePostInput): Promise<PostDetail> {
+  const data = schedulePostSchema.parse(input);
+  return db.transaction().execute(async (trx) => {
+    const post = await lockPost(trx, data.postId);
+    if (post.status !== 'approved' && post.status !== 'scheduled') {
+      throw new StoreError('not_approved', `post ${post.id} is ${post.status}; approve it first`);
+    }
+    const latest = await latestVersion(trx, post.id);
+    const approved =
+      latest &&
+      (await trx
+        .selectFrom('approvals')
+        .select('id')
+        .where('post_version_id', '=', latest.id)
+        .where('decision', '=', 'approved')
+        .executeTakeFirst());
+    if (!approved) {
+      throw new StoreError(
+        'not_approved',
+        `post ${post.id} has no approval for its latest version`,
+      );
+    }
+    await trx
+      .updateTable('posts')
+      .set({ status: 'scheduled', scheduled_at: data.scheduledAt, updated_at: new Date() })
+      .where('id', '=', post.id)
+      .execute();
+    return requirePost(trx, post.id);
+  });
+}
