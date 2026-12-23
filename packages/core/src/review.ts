@@ -170,6 +170,29 @@ export function draftCheckBlocking(check: Pick<DraftCheck, 'code' | 'hardLimit'>
 export const renderCheckBlocking = (check: Pick<RenderCheck, 'severity'>) =>
   check.severity === 'error';
 
+/**
+ * The one-line verdict on a version, over every check of its review (drafting, quality, render,
+ * media and the model's): how many block approval and how many a person should look at. "No
+ * problems" only when nothing anywhere is left; notes (info) do not count.
+ */
+export function reviewSummary(checks: readonly Pick<VersionCheck, 'blocking' | 'severity'>[]): {
+  blocking: number;
+  warnings: number;
+  text: string;
+} {
+  const blocking = checks.filter((c) => c.blocking).length;
+  const warnings = checks.filter((c) => !c.blocking && c.severity !== 'info').length;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const toCheck = warnings > 0 ? plural(warnings, 'warning to check', 'warnings to check') : null;
+  const text =
+    blocking > 0
+      ? `${plural(blocking, 'must-fix problem', 'must-fix problems')}${toCheck ? `, ${toCheck}` : ''}.`
+      : toCheck
+        ? `No must-fix problems; ${toCheck}.`
+        : 'No problems found by the checks.';
+  return { blocking, warnings, text };
+}
+
 // --- Quality score ------------------------------------------------------------------------
 
 /**

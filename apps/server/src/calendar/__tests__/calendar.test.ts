@@ -84,6 +84,7 @@ async function setup() {
     brand: { id: b.id, name: b.name },
     kit,
     limits: () => limits,
+    generation: { image: true, video: true },
     model,
     now: () => new Date('2026-01-08T09:00:00Z'),
   });

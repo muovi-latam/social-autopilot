@@ -47,6 +47,7 @@ import {
   clipSeconds,
   overlayText,
   rendererPlan,
+  sameMissingPicture,
   slotKeys,
   videoBeats,
 } from './content.js';
@@ -519,7 +520,24 @@ export function createRenderer(deps: RendererDeps): Renderer {
         await rm(dir, { recursive: true, force: true });
       }
     }
-    for (const found of reportChecks(report)) checks.push(renderCheckSchema.parse(found));
+    // A slot left unresolved already has its check (why it has no picture); the renderer's own
+    // "picture missing" for the same picture would say it twice. Any other missing picture (a
+    // required one the plan has no slot for, an unreadable file) is still reported.
+    const unresolvedKeys = slots
+      .filter((s) => s.status === 'unresolved')
+      .flatMap((s) => {
+        const key = keys.get(s.slotIndex);
+        return key ? [key] : [];
+      });
+    const reported: RenderReport = {
+      ...report,
+      missingImages: report.missingImages.filter(
+        (m) =>
+          m.reason !== 'not provided' ||
+          !unresolvedKeys.some((key) => sameMissingPicture(m.slot, key, template)),
+      ),
+    };
+    for (const found of reportChecks(reported)) checks.push(renderCheckSchema.parse(found));
     await finishRenderSet(db, setId, {
       files,
       slots,

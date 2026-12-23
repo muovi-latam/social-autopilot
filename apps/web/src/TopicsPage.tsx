@@ -164,7 +164,14 @@ export function TopicsPage({ brand, onSpend }: { brand: BrandInfo | null; onSpen
           {actionError}
         </p>
       )}
-      {load.kind === 'ready' && load.data.latestRun && <RunStatus run={load.data.latestRun} />}
+      {planning || (load.kind === 'ready' && load.data.latestRun?.status === 'running') ? (
+        // A run in progress replaces the last run's outcome: an old "failed" is not this run.
+        <p className="mb-4 rounded bg-slate-100 p-3 text-sm" role="status" aria-live="polite">
+          Planning this week… The planner is running; its topics appear here when it finishes.
+        </p>
+      ) : (
+        load.kind === 'ready' && load.data.latestRun && <RunStatus run={load.data.latestRun} />
+      )}
 
       {load.kind === 'loading' && <p className="text-slate-500">Loading topics…</p>}
       {load.kind === 'error' && (
@@ -200,7 +207,7 @@ function RunStatus({ run }: { run: PlanRun }) {
     return (
       <div role="alert" className="mb-4 rounded bg-amber-50 p-3 text-amber-900">
         <p className="font-medium">
-          The last plan run was {run.status === 'refused' ? 'refused by the budget' : 'failed'} (
+          The last plan run {run.status === 'refused' ? 'was refused by the budget' : 'failed'} (
           {when}).
         </p>
         <p className="text-sm">{run.reason}</p>

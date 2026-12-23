@@ -4,11 +4,12 @@ import { addDays, weekStartOf } from '@social-autopilot/core';
 import type { LoadedBrand } from './brand.js';
 import { bootstrapBrand } from './brand.js';
 import type { BudgetPolicy, Config } from './config.js';
-import { budgetPolicyFrom } from './config.js';
+import { budgetPolicyFrom, isDevelopment } from './config.js';
+import { loadLexicons } from './drafts/lexicons.js';
 import type { Database } from './db/types.js';
 import { createStoreBudget } from './llm/budget.js';
 import type { StepModelSet } from './llm/models.js';
-import { loadStepModels, mediaModel, textModel } from './llm/models.js';
+import { loadStepModels, mediaGeneration, mediaModel, textModel } from './llm/models.js';
 import type {
   DraftTopicRequest,
   DrafterDeps,
@@ -120,6 +121,8 @@ export interface RuntimeOptions {
   fetch?: typeof fetch;
   /** The platform limits file; skills/_lib/platforms.json by default. */
   platformsFile?: string;
+  /** The quality lexicons; skills/_lib/slop.json and hooks.json by default (tests). */
+  lexiconFiles?: { slop?: string; hooks?: string };
   /** The media store; built from MEDIA_STORE and its settings by default. */
   mediaStore?: MediaStore;
   /** Replaces the ffmpeg call of video renders (tests). */
@@ -155,6 +158,15 @@ export async function createRuntime(
     limitsProblem = error instanceof Error ? error.message : String(error);
     warn(`drafting unavailable: ${limitsProblem}`);
   }
+  // The quality checks' lexicons: a deployment without them would only say so per post, as a
+  // note nobody reads. In production that stops the start; in development it is a warning.
+  try {
+    loadLexicons(options.lexiconFiles);
+  } catch (error) {
+    const problem = `quality lexicons unavailable: ${error instanceof Error ? error.message : String(error)}`;
+    if (!isDevelopment(config)) throw new Error(problem, { cause: error });
+    warn(problem);
+  }
   const drafter: DrafterDeps = {
     db,
     brand: { id: brand.brand.id, name: brand.brand.name },
@@ -164,6 +176,7 @@ export async function createRuntime(
       return limits;
     },
     model: () => textModel(models, 'draft'),
+    generation: mediaGeneration(models),
     mediaReuseDays: config.MEDIA_REUSE_DAYS,
     log,
   };

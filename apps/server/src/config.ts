@@ -131,7 +131,7 @@ export const envSchema = z.object({
   /** The brand kit folder (voice.md, rules.yaml, audiences.yaml, templates/). */
   BRAND_KIT_DIR: z.string().trim().min(1).optional(),
   /** Display name of the brand; defaults to the brand kit folder name. */
-  BRAND_NAME: z.string().trim().min(1).optional(),
+  BRAND_NAME: optional(z.string().trim().min(1)),
   /** Source plugins per brand and their schedule (see sources.example.yaml). */
   SOURCES_CONFIG: z.string().trim().min(1).default('sources.yaml'),
   /** Weekly cap, in US dollars, on AI and paid data calls, per brand. */

@@ -16,8 +16,10 @@ services:
       timeout: 5s
       retries: 10
 
+  # migrate, server and worker share one image, built once, so they cannot run different code.
   migrate:
     build: { context: ., target: server }
+    image: social-autopilot-server:local
     command: ['node', 'dist/db/migrate.js']
     environment: &server-env
       DATABASE_URL: postgres://${POSTGRES_USER:-autopilot}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-autopilot}
@@ -63,6 +65,7 @@ services:
 
   server:
     build: { context: ., target: server }
+    image: social-autopilot-server:local
     environment: *server-env
     # API keys (ANTHROPIC_API_KEY, GEMINI_API_KEY, GITHUB_TOKEN…) come from .env.
     env_file: [{ path: .env, required: false }]
@@ -91,6 +94,7 @@ services:
 
   worker:
     build: { context: ., target: server }
+    image: social-autopilot-server:local
     command: ['node', 'dist/worker.js']
     environment: *server-env
     env_file: [{ path: .env, required: false }]

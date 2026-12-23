@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MediaPlan, PostContent, Template } from '@social-autopilot/core';
 import { loadExampleKit } from '../../planner/__tests__/fixtures.js';
-import { aspectRatio, overlayText, slotKeys, videoBeats } from '../content.js';
+import { aspectRatio, overlayText, sameMissingPicture, slotKeys, videoBeats } from '../content.js';
 import { generationPrompt, identifiablePeopleReason } from '../people.js';
 
 const kit = await loadExampleKit();
@@ -105,5 +105,46 @@ describe('what the renderer draws', () => {
     expect(aspectRatio(1600, 900)).toBe('16:9');
     expect(aspectRatio(1200, 1200)).toBe('1:1');
     expect(aspectRatio(1080, 1349)).toBe('4:5');
+  });
+});
+
+describe('one missing picture, one flag', () => {
+  const region = { x: 0, y: 0, w: 100, h: 100 };
+  const pictures = (...ids: string[]) => ({
+    text: {},
+    images: ids.map((id) => ({
+      id,
+      region,
+      bleed: false,
+      fit: 'cover' as const,
+      required: false,
+      overlay: 0,
+    })),
+    safe_areas: {},
+  });
+
+  it('matches the renderer label of the slot it already flagged, and nothing else', () => {
+    const carousel = template('tips-carousel');
+    expect(sameMissingPicture('slide-1', 'slide-1', carousel)).toBe(true);
+    expect(sameMissingPicture('slide-10', 'slide-1', carousel)).toBe(false);
+    expect(sameMissingPicture('slide-2', 'slide-1', carousel)).toBe(false);
+
+    const video = template('short-video');
+    expect(sameMissingPicture('beat 2 image', 'beat-2', video)).toBe(true);
+    expect(sameMissingPicture('beat 3 image', 'beat-2', video)).toBe(false);
+
+    // An image template with one picture: any slot name means that picture.
+    const image = template('single-headline');
+    expect(sameMissingPicture('image', 'image', image)).toBe(true);
+    expect(sameMissingPicture('image', 'hero', image)).toBe(true);
+  });
+
+  it('keeps a missing picture the plan has no slot for (a second, required picture)', () => {
+    const twoPictures = { ...template('single-headline'), layout: pictures('photo', 'badge') };
+    expect(sameMissingPicture('photo', 'photo', twoPictures)).toBe(true);
+    expect(sameMissingPicture('badge', 'photo', twoPictures)).toBe(false);
+    const twoPerSlide = { ...template('tips-carousel'), layout: pictures('photo', 'badge') };
+    expect(sameMissingPicture('slide-1-photo', 'slide-1', twoPerSlide)).toBe(true);
+    expect(sameMissingPicture('slide-1-badge', 'slide-1', twoPerSlide)).toBe(false);
   });
 });

@@ -75,6 +75,7 @@ async function setup() {
     brand: { id: b.id, name: b.name },
     kit,
     limits: () => limits,
+    generation: { image: true, video: true },
     model: () => model,
   });
   let model = stubModel().model;

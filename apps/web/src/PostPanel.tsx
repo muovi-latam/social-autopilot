@@ -22,6 +22,7 @@ import {
   schedulePost,
   unschedulePost,
 } from './api';
+import { platformName } from './platformNames';
 import { PostingKitPanel } from './PostingKit';
 import { RenderPreview } from './RenderPreview';
 
@@ -45,12 +46,15 @@ type Busy = 'retry' | null | 'approve' | 'reject' | 'schedule' | 'edit' | 'propo
  */
 export function PostPanel({
   postId,
+  plannedFor = null,
   timeZone,
   reviewer,
   onClose,
   onChange,
 }: {
   postId: string;
+  /** The topic's planned day (YYYY-MM-DD): the schedule form starts there. */
+  plannedFor?: string | null;
   timeZone: string;
   reviewer: string;
   onClose: () => void;
@@ -144,8 +148,8 @@ export function PostPanel({
     >
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 id={headingId} className="text-lg font-semibold capitalize">
-            {post.platform} · {post.format}
+          <h2 id={headingId} className="text-lg font-semibold">
+            {platformName(post.platform)} · {post.format}
           </h2>
           <p className="text-slate-600">
             Status <strong>{post.status}</strong> · version {latest.versionNumber} by{' '}
@@ -205,6 +209,7 @@ export function PostPanel({
           <PostingKitPanel
             key={`${post.status}-${latest.id}`}
             post={post}
+            timeZone={timeZone}
             reviewer={reviewer}
             onChange={async () => {
               await load();
@@ -301,6 +306,7 @@ export function PostPanel({
         key={post.scheduledAt ?? 'none'}
         timeZone={timeZone}
         scheduledAt={post.scheduledAt}
+        plannedFor={plannedFor}
         disabled={busy !== null || !schedulable}
         onSchedule={(at) => act('schedule', () => schedulePost(post.id, at))}
         onUnschedule={
@@ -446,18 +452,24 @@ function RejectButton({
 function ScheduleForm({
   timeZone,
   scheduledAt,
+  plannedFor,
   disabled,
   onSchedule,
   onUnschedule,
 }: {
   timeZone: string;
   scheduledAt: string | null;
+  plannedFor: string | null;
   disabled: boolean;
   onSchedule: (at: string) => Promise<void>;
   onUnschedule: (() => Promise<void>) | undefined;
 }) {
   const now = zonedParts(scheduledAt ?? new Date(), timeZone);
-  const [date, setDate] = useState(now.date);
+  // A post with no time starts on its topic's planned day, unless that day has passed.
+  const today = zonedParts(new Date(), timeZone).date;
+  const [date, setDate] = useState(
+    !scheduledAt && plannedFor && plannedFor >= today ? plannedFor : now.date,
+  );
   const [time, setTime] = useState(scheduledAt ? now.time : '09:00');
   const dateId = useId();
   const timeId = useId();

@@ -1,9 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { z } from 'zod';
 import type { Platform, PostFormat } from '@social-autopilot/core';
 import { platformSchema } from '@social-autopilot/core';
-import { REPO_ROOT } from '../config.js';
+import { skillFile } from '../skillsLib.js';
 
 /**
  * Platform limits, read from skills/_lib/platforms.json: the single source of truth that the
@@ -12,7 +11,7 @@ import { REPO_ROOT } from '../config.js';
  * verified limit is an error when broken and an unverified one only a warning.
  */
 
-export const PLATFORMS_FILE = resolve(REPO_ROOT, 'skills', '_lib', 'platforms.json');
+export const PLATFORMS_FILE = skillFile('platforms.json');
 
 const limitEntrySchema = z.looseObject({
   value: z.unknown(),

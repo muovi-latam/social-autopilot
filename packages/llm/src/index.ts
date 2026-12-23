@@ -44,6 +44,11 @@ export {
   createHttpVideoModel,
 } from './providers/genericHttp.js';
 export type { HttpAdapterConfig, HttpAdapterOptions } from './providers/genericHttp.js';
-export { createNoImageModel, createNoSpeechModel, createNoVideoModel } from './media/none.js';
+export {
+  createNoImageModel,
+  createNoSpeechModel,
+  createNoVideoModel,
+  generatesMedia,
+} from './media/none.js';
 export { DEFAULT_MAX_BYTES, hostAllowed } from './media/download.js';
 export type { DownloadPolicy, MediaKind } from './media/download.js';

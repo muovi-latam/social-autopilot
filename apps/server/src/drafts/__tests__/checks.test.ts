@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { BrandKit, PostContent } from '@social-autopilot/core';
 import { loadExampleKit, signal } from '../../planner/__tests__/fixtures.js';
-import { canonicalNumber, checkDraft, figuresIn } from '../checks.js';
+import { canonicalNumber, checkDraft, figuresIn, stripAiDisclosure } from '../checks.js';
 import type { PlatformLimits } from '../platformLimits.js';
 import { loadPlatformLimits, textLimits, xWeightedLength, xWeights } from '../platformLimits.js';
 
@@ -221,5 +221,79 @@ describe('figures', () => {
       'US$ 40',
       '2026',
     ]);
+  });
+});
+
+describe('an AI label without AI media', () => {
+  const check = (overrides: Partial<PostContent>) =>
+    checkDraft({
+      platform: 'instagram',
+      format: 'image',
+      content: content(overrides),
+      kit,
+      limits,
+      signals: SIGNALS,
+    });
+  const plan = (
+    slot: Partial<NonNullable<PostContent['mediaPlan']>['slots'][number]>,
+  ): PostContent['mediaPlan'] => ({
+    templateId: 'single-headline',
+    slots: [
+      { slot: 'image', source: 'library', query: 'pipe', prompt: null, alt: 'A pipe', ...slot },
+    ],
+  });
+  const ownPhoto = {
+    mediaId: '00000000-0000-4000-8000-000000000001',
+    kind: 'image' as const,
+    source: 'own' as const,
+    score: 0.9,
+    chosenBy: 'drafter',
+  };
+
+  it('flags the kit text and close variants when no slot is AI, as a warning', () => {
+    for (const text of [
+      'Wrap the pipes by outside walls.\n\nImage generated with AI',
+      'Wrap the pipes by outside walls. IMAGE GENERATED WITH AI.',
+      'Wrap the pipes by outside walls. This picture was created using AI.',
+      'Wrap the pipes. (AI-generated image)',
+    ]) {
+      const found = check({ text, mediaPlan: plan({ resolved: ownPhoto }) });
+      expect(found, text).toContainEqual(
+        expect.objectContaining({
+          code: 'unneeded_disclosure',
+          severity: 'warning',
+          hardLimit: false,
+        }),
+      );
+    }
+    // A text-only post claiming an AI image is flagged too.
+    expect(codes(check({ text: 'Wrap them. Image generated with AI' }))).toContain(
+      'unneeded_disclosure',
+    );
+  });
+
+  it('stays quiet when a slot is AI-generated, or the text does not claim AI media', () => {
+    const generated = plan({ source: 'generate', query: null, prompt: 'A pipe' });
+    expect(
+      codes(check({ text: 'Wrap them. Image generated with AI', mediaPlan: generated })),
+    ).not.toContain('unneeded_disclosure');
+    const aiLibrary = plan({ resolved: { ...ownPhoto, source: 'ai_generated' } });
+    expect(
+      codes(check({ text: 'Wrap them. Image generated with AI', mediaPlan: aiLibrary })),
+    ).not.toContain('unneeded_disclosure');
+    expect(
+      codes(check({ text: 'AI can help plumbers schedule visits.', mediaPlan: plan({}) })),
+    ).not.toContain('unneeded_disclosure');
+  });
+
+  it('strips only the kit text standing on its own, nothing else', () => {
+    expect(stripAiDisclosure('Wrap them.\n\nImage generated with AI\n\n#winterprep', kit)).toBe(
+      'Wrap them.\n\n#winterprep',
+    );
+    expect(stripAiDisclosure('Wrap them. Image generated with AI.', kit)).toBe('Wrap them.');
+    const variant = 'Wrap them. This picture was created using AI.';
+    expect(stripAiDisclosure(variant, kit)).toBe(variant);
+    const inside = 'The Image generated with AI badge is gone.';
+    expect(stripAiDisclosure(inside, kit)).toBe(inside);
   });
 });

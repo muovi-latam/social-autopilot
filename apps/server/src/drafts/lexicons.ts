@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { z } from 'zod';
-import { REPO_ROOT } from '../config.js';
+import { skillFile } from '../skillsLib.js';
 
 /**
  * The skill pack's lexicons, read from skills/_lib (the files humanize.py, detect.py and
@@ -9,8 +8,8 @@ import { REPO_ROOT } from '../config.js';
  * into the code; a brand edits the file and both the skills and the server follow.
  */
 
-export const SLOP_FILE = resolve(REPO_ROOT, 'skills', '_lib', 'slop.json');
-export const HOOKS_FILE = resolve(REPO_ROOT, 'skills', '_lib', 'hooks.json');
+export const SLOP_FILE = skillFile('slop.json');
+export const HOOKS_FILE = skillFile('hooks.json');
 
 const entrySchema = z.looseObject({
   find: z.string().min(1),

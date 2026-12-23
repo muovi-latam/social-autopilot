@@ -5,9 +5,17 @@ import type {
   ImageModel,
   ModelStep,
   NoGenerationConfigured,
+  Provider,
   SpeechModel,
   VideoModel,
 } from '../types.js';
+
+/**
+ * Whether a media step's model can make anything: false for no model and for `provider: none`.
+ * What the drafter is told before it plans a `generate` slot.
+ */
+export const generatesMedia = (model: { readonly provider: Provider } | null | undefined) =>
+  model != null && model.provider !== 'none';
 
 const DEFAULT_REASON = 'generation is turned off for this step (provider: none)';
 

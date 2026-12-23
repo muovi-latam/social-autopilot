@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { budgetPolicyFrom, loadConfig } from '../config.js';
 
@@ -46,5 +47,18 @@ describe('config', () => {
       loadConfig({ ...base, PLAN_TIMEZONE: 'America/Argentina/Buenos_Aires' }).PLAN_TIMEZONE,
     ).toBe('America/Argentina/Buenos_Aires');
     expect(() => loadConfig({ ...base, PLAN_TIMEZONE: 'Mars/Olympus' })).toThrow(/PLAN_TIMEZONE/);
+  });
+
+  it('starts with every setting docker-compose passes as empty when it is unset', () => {
+    // `${NAME:-}` in docker-compose.yml hands the container an empty string, not an absent
+    // variable; a fresh `docker compose up` with no .env must still load (BRAND_NAME did not).
+    const compose = readFileSync(
+      new URL('../../../../docker-compose.yml', import.meta.url),
+      'utf8',
+    );
+    const empties = [...compose.matchAll(/^\s+(\w+): \$\{\w+:-\}\s*$/gm)].map((m) => m[1] ?? '');
+    expect(empties).toContain('BRAND_NAME');
+    const env = { ...base, ...Object.fromEntries(empties.map((name) => [name, ''])) };
+    expect(() => loadConfig(env)).not.toThrow();
   });
 });

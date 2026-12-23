@@ -38,9 +38,9 @@ import {
   notFound,
   startDraftRun,
 } from '../store/index.js';
-import { checkDraft } from './checks.js';
+import { checkDraft, disclosureConditions, withoutAiDisclosure } from './checks.js';
 import { checkQuality } from './quality.js';
-import { resolveMediaPlan, slotKindFor, usableItem } from './mediaPlan.js';
+import { libraryOverview, resolveMediaPlan, slotKindFor, usableItem } from './mediaPlan.js';
 import type { PlatformLimits } from './platformLimits.js';
 import {
   DRAFT_PROMPT_VERSION,
@@ -49,8 +49,14 @@ import {
   postFormatFor,
   templatesFor,
 } from './prompt.js';
-import type { WritePostContext } from './writePost.js';
-import { WRITE_POST_TOOL, toContent, writePostSchema, writePostTool } from './writePost.js';
+import type { MediaGeneration, WritePostContext } from './writePost.js';
+import {
+  WRITE_POST_TOOL,
+  canGenerate,
+  toContent,
+  writePostSchema,
+  writePostTool,
+} from './writePost.js';
 
 /**
  * The drafter (issue #8, docs/design.md §1 step 4): one post per platform for an approved topic,
@@ -77,6 +83,11 @@ export interface DrafterDeps {
   limits: () => PlatformLimits;
   /** The `draft` step's model; throws a ModelConfigError when the step has none. */
   model: () => TextModel;
+  /**
+   * What the `image` and `video` steps can make (models.yaml). Every draft, redraft and
+   * proposal is written under it: with a step off, `generate` is not an allowed slot source.
+   */
+  generation: MediaGeneration;
   /** Library items used by another topic's post within this many days are not picked again. */
   mediaReuseDays?: number;
   now?: () => Date;
@@ -117,12 +128,18 @@ export interface Drafted {
 
 /**
  * Problems a redraft can fix: a hard platform or template limit, a brand rule (banned words and
- * claims, names, topics, contact data), a missing disclosure, a placeholder. A draft with any of
+ * claims, names, topics, contact data), a missing disclosure or one for AI media the post does
+ * not have, a placeholder. A draft with any of
  * them is sent back to the model once, automatically, with the problems; a second miss is kept
  * and flagged (and blocks approval). Figures and quotes are not sent back: a model asked to
  * "fix" a figure tends to invent another one; a person checks them.
  */
-export const REDRAFT_FIXABLE = ['brand_rule', 'missing_disclosure', 'placeholder'] as const;
+export const REDRAFT_FIXABLE = [
+  'brand_rule',
+  'missing_disclosure',
+  'unneeded_disclosure',
+  'placeholder',
+] as const;
 export const redraftFixable = (check: DraftCheck) =>
   check.hardLimit || (REDRAFT_FIXABLE as readonly string[]).includes(check.code);
 
@@ -170,9 +187,11 @@ export async function draftOne(
     platform: job.platform,
     format: job.format,
     templateIds: templates.map((t) => t.id),
+    generation: deps.generation,
   };
   const audience = audienceOf(deps.kit, job.topic);
   const system = await loadDraftSystemPrompt(job.platform);
+  const library = await libraryOverview(deps.db, deps.brand.id, job.format);
   const user = buildDraftUserMessage({
     brandName: deps.brand.name,
     kit: deps.kit,
@@ -182,6 +201,11 @@ export async function draftOne(
     format: job.format,
     signals: job.signals,
     limits: job.limits,
+    media: {
+      generate: canGenerate(job.format, deps.generation),
+      library: library.items,
+      libraryTotal: library.total,
+    },
     ...(job.previous ? { previous: job.previous } : {}),
   });
   const tool = writePostTool(context);
@@ -651,7 +675,7 @@ export async function swapSlotMedia(
   );
   const topic = post.topicId ? await requireTopic(deps, post.topicId) : null;
   const signals = topic ? await getSignals(db, deps.brand.id, topic.signalIds) : [];
-  const { content, checks: mediaChecks } = await resolveMediaPlan(db, {
+  const resolved = await resolveMediaPlan(db, {
     brandId: deps.brand.id,
     topicId: post.topicId,
     format: post.format,
@@ -659,6 +683,13 @@ export async function swapSlotMedia(
     ...(deps.mediaReuseDays !== undefined ? { reuseDays: deps.mediaReuseDays } : {}),
     ...(deps.now ? { now: deps.now() } : {}),
   });
+  const mediaChecks = resolved.checks;
+  // The swap took out the last AI picture: the AI label the drafter wrote for it goes too (only
+  // the kit's exact words; anything else stays and is flagged `unneeded_disclosure`).
+  const wasAi = disclosureConditions(post.format, latest.content).length > 0;
+  const isAi = disclosureConditions(post.format, resolved.content).length > 0;
+  const content =
+    wasAi && !isAi ? withoutAiDisclosure(resolved.content, deps.kit) : resolved.content;
   const checks = checkDraft({
     platform: post.platform,
     format: post.format,

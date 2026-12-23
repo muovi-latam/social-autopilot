@@ -101,6 +101,7 @@ async function setup(options: { platforms?: Platform[]; format?: PostFormat } = 
     brand: { id: b.id, name: b.name },
     kit,
     limits: () => limits,
+    generation: { image: true, video: true },
     model: typeof model === 'function' ? model : () => model,
     now: () => new Date('2026-01-08T09:00:00Z'),
   });
@@ -140,7 +141,7 @@ describeWithDb('drafter', () => {
     expect(run).toMatchObject({
       status: 'succeeded',
       kind: 'draft',
-      promptVersion: 'draft.v2',
+      promptVersion: 'draft.v3',
       model: 'anthropic/stub-model',
       platforms: [
         { platform: 'instagram', status: 'drafted' },
@@ -165,7 +166,7 @@ describeWithDb('drafter', () => {
           where: 'cover media',
         }),
       ],
-      generation: { promptVersion: 'draft.v2', draftRunId: run.id, retried: false },
+      generation: { promptVersion: 'draft.v3', draftRunId: run.id, retried: false },
     });
     expect(instagram.content.text).toBe(
       'Pipes by outside walls freeze first. Wrap them before the cold snap.\n\n#winterprep #plumbing',
@@ -351,6 +352,40 @@ describeWithDb('drafter', () => {
     expect(version.checks.filter((c) => c.severity === 'error')).toEqual([]);
     expect(version.generation?.redraftedFor).toEqual(['brand_rule']);
     expect(version.quality.some((q) => q.code === 'hook')).toBe(true);
+  });
+
+  it('stores a carousel with no template for the platform as text only, and sends back its AI label', async () => {
+    // Facebook has no carousel template in the example kit: whatever slots the model lists,
+    // nothing would be rendered, so the plan keeps none, and an AI label has nothing to label.
+    const { db, topic, deps, approve } = await setup({ platforms: ['facebook'] });
+    await approve();
+    const ghostSlots = [1, 2, 3].map((n) => ({
+      slot: `slide-${n}`,
+      source: 'generate',
+      prompt: 'A frozen hose bib',
+      alt: 'A frozen outdoor tap',
+    }));
+    const script = stubModel(
+      call({
+        ...draftFor('facebook', 'carousel'),
+        text: 'Frozen hose bibs split overnight. Disconnect the hose.\n\nImage generated with AI',
+        media_plan: { template_id: null, slots: ghostSlots },
+      }),
+      call(draftFor('facebook', 'carousel')),
+    );
+    const run = await draftTopic(deps(script.model), { topicId: topic.id, trigger: 'api' });
+    expect(run.status).toBe('succeeded');
+    const user = need(script.requests[0]?.messages[0]);
+    expect(user.role === 'user' && user.content).toContain(
+      'No template fits: set template_id to null and leave slots empty',
+    );
+    const feedback = need(script.requests[1]).messages[2];
+    expect(feedback?.role === 'tool' && feedback.content).toMatch(/remove the AI label/);
+    const [post] = await listPostsForTopics(db, [topic.id]);
+    const version = need(post?.versions[0]);
+    expect(version.content.mediaPlan).toEqual({ templateId: null, slots: [] });
+    expect(version.content.text).not.toMatch(/generated with AI/i);
+    expect(version.generation?.redraftedFor).toEqual(['unneeded_disclosure']);
   });
 
   it('retries an unusable output once, then records the platform as failed', async () => {

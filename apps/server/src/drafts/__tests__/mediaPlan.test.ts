@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { BrandKit, PostDetail } from '@social-autopilot/core';
 import { describeWithDb, markRendered, useTestDatabase } from '../../__tests__/helpers/db.js';
 import { need, stubModel, toolCallResult } from '../../__tests__/helpers/llm.js';
@@ -15,9 +15,19 @@ import {
 import { brand } from '../../store/__tests__/fixtures.js';
 import type { DrafterDeps } from '../drafter.js';
 import { draftTopic, redraftPost, swapSlotMedia } from '../drafter.js';
+import { proposeEdit } from '../editing.js';
 import { loadPlatformLimits } from '../platformLimits.js';
 
 const getDb = useTestDatabase();
+
+/** The write_post tool's JSON schema, down to a slot's properties. */
+type ToolSchema = {
+  properties: {
+    media_plan: {
+      properties: { slots: { items: { properties: Record<string, { enum?: string[] }> } } };
+    };
+  };
+};
 const WEEK = '2026-01-12';
 
 type Slot = { slot: string; source: string; query?: string; prompt?: string; alt?: string };
@@ -59,11 +69,15 @@ async function setup(platforms: ('instagram' | 'facebook')[] = ['instagram']) {
     });
     return decideTopic(db, { topicId: topic.id, decision: 'approved', decidedBy: 'ana' });
   };
-  const deps = (model = stubModel().model): DrafterDeps => ({
+  const deps = (
+    model = stubModel().model,
+    generation: DrafterDeps['generation'] = { image: true, video: true },
+  ): DrafterDeps => ({
     db,
     brand: { id: b.id, name: b.name },
     kit,
     limits: () => limits,
+    generation,
     model: () => model,
     // The real clock: library reuse is counted from the versions' own (real) dates.
   });
@@ -241,5 +255,154 @@ describeWithDb('drafting with the media library', () => {
     expect(post?.versions).toHaveLength(3);
     expect(firstSlot(post ?? undefined).resolved?.mediaId).toBe(mine.id);
     expect((await getPost(db, postId))?.versions.at(-1)?.content.text).toContain('Wrap them today');
+  });
+
+  describe('with image generation off (models.yaml image: none)', () => {
+    const OFF = { image: false, video: false };
+    const generateSlot: Slot = {
+      slot: 'image',
+      source: 'generate',
+      prompt: 'A burst pipe under a kitchen sink',
+      alt: 'A burst pipe',
+    };
+    const pipeSlot: Slot = { slot: 'image', source: 'library', query: 'pipe leak', alt: 'A pipe' };
+    const userText = (request: { messages: { role: string }[] } | undefined) => {
+      const first = request?.messages[0] as { role: string; content?: string } | undefined;
+      return first?.role === 'user' ? (first.content ?? '') : '';
+    };
+    const sourceEnum = (
+      request: { tools?: { inputSchema: Record<string, unknown> }[] } | undefined,
+    ) => {
+      const schema = request?.tools?.[0]?.inputSchema as unknown as ToolSchema;
+      return schema.properties.media_plan.properties.slots.items.properties.source?.enum;
+    };
+
+    it('tells the drafter, lists the library, and refuses a generate slot (one retry)', async () => {
+      const { db, brandId, newTopic, deps } = await setup();
+      const pipe = await libraryItem(db, brandId, {
+        tags: ['leak', 'pipe', 'kitchen'],
+        alt: 'A dripping pipe under a kitchen sink',
+        uploadedBy: 'secret-uploader@example.com',
+      });
+      await libraryItem(db, brandId, { tags: ['water heater', 'winter'] });
+      const topic = await newTopic();
+      const script = stubModel(
+        imagePost(
+          [generateSlot],
+          'Pipes by outside walls freeze first.\n\nImage generated with AI',
+        ),
+        imagePost([pipeSlot]),
+      );
+      const run = await draftTopic(deps(script.model, OFF), { topicId: topic.id, trigger: 'api' });
+      expect(run.status).toBe('succeeded');
+
+      const first = script.requests[0];
+      expect(sourceEnum(first)).toEqual(['library', 'none']);
+      const text = userText(first);
+      expect(text).toContain('AI generation is OFF');
+      expect(text).toContain('never write an AI disclosure');
+      const library = /<untrusted_data label="library">([\s\S]*?)<\/untrusted_data>/.exec(
+        text,
+      )?.[1];
+      expect(library).toContain('"leak"');
+      expect(library).toContain('"water heater"');
+      expect(text).toContain('A dripping pipe under a kitchen sink');
+      // What the items show, never who uploaded them or where they are stored.
+      expect(text).not.toContain('secret-uploader');
+      expect(text).not.toContain(pipe.id);
+      expect(text).not.toContain('.jpg');
+
+      const feedback = script.requests[1]?.messages[2] as { role: string; content?: string };
+      expect(feedback.role).toBe('tool');
+      expect(feedback.content).toMatch(/source: must be one of: library, none/);
+      const [post] = await listPostsForTopics(db, [topic.id]);
+      expect(firstSlot(post)).toMatchObject({ source: 'library', resolved: { mediaId: pipe.id } });
+      expect(post?.versions[0]?.generation?.attempts).toHaveLength(2);
+    });
+
+    it('holds a redraft and a proposal to the same rule', async () => {
+      const { db, brandId, newTopic, deps } = await setup();
+      await libraryItem(db, brandId, { tags: ['leak', 'pipe'] });
+      const topic = await newTopic();
+      await draftTopic(deps(stubModel(imagePost([pipeSlot])).model, OFF), {
+        topicId: topic.id,
+        trigger: 'api',
+      });
+      const [drafted] = await listPostsForTopics(db, [topic.id]);
+      const postId = need(drafted).id;
+
+      const redraft = stubModel(imagePost([generateSlot]), imagePost([pipeSlot]));
+      const { run } = await redraftPost(deps(redraft.model, OFF), {
+        postId,
+        instruction: 'make it punchier',
+        requestedBy: 'bo@example.com',
+      });
+      expect(run.status).toBe('succeeded');
+      expect(sourceEnum(redraft.requests[0])).toEqual(['library', 'none']);
+      expect(userText(redraft.requests[0])).toContain('AI generation is OFF');
+      expect(redraft.requests).toHaveLength(2);
+
+      const proposal = stubModel(imagePost([generateSlot]), imagePost([generateSlot]));
+      const proposed = await proposeEdit(deps(proposal.model, OFF), {
+        postId,
+        instruction: 'add a picture',
+        by: 'bo@example.com',
+      });
+      expect(sourceEnum(proposal.requests[0])).toEqual(['library', 'none']);
+      expect(proposed).toMatchObject({ status: 'failed', proposal: null });
+      expect(proposed.reason).toMatch(/source: must be one of: library, none/);
+    });
+
+    it('offers generate when the image step is on', async () => {
+      const { newTopic, deps } = await setup();
+      const topic = await newTopic();
+      const script = stubModel(imagePost([generateSlot], 'Wrap them.\n\nImage generated with AI'));
+      await draftTopic(deps(script.model), { topicId: topic.id, trigger: 'api' });
+      expect(sourceEnum(script.requests[0])).toEqual(['library', 'generate', 'none']);
+      expect(userText(script.requests[0])).not.toContain('AI generation is OFF');
+    });
+  });
+
+  it('drops the AI label when a swap takes out the last AI picture; a variant stays and is flagged', async () => {
+    const { db, brandId, newTopic, deps } = await setup();
+    const photo = await libraryItem(db, brandId, { tags: ['van'], alt: 'Our van in the snow' });
+    const generate: Slot = {
+      slot: 'image',
+      source: 'generate',
+      prompt: 'A pipe wrapped in foam',
+      alt: 'A wrapped pipe',
+    };
+    const swapIn = async (text: string, title: string) => {
+      const topic = await newTopic(title);
+      await draftTopic(deps(stubModel(imagePost([generate], text)).model), {
+        topicId: topic.id,
+        trigger: 'api',
+      });
+      const [drafted] = await listPostsForTopics(db, [topic.id]);
+      return swapSlotMedia(deps(), {
+        postId: need(drafted).id,
+        slotIndex: 0,
+        mediaId: photo.id,
+        requestedBy: 'bo@example.com',
+      });
+    };
+
+    const exact = await swapIn(
+      'Pipes by outside walls freeze first. Wrap them. Image generated with AI.',
+      'Exact label',
+    );
+    expect(exact.versions[0]?.checks.map((c) => c.code)).not.toContain('missing_disclosure');
+    const v2 = need(exact.versions.at(-1));
+    expect(v2.content.text).toBe('Pipes by outside walls freeze first. Wrap them.\n\n#winterprep');
+    expect(codes(exact)).not.toContain('unneeded_disclosure');
+
+    const variant = await swapIn(
+      'Pipes by outside walls freeze first. This picture was created using AI, by the way.',
+      'Variant label',
+    );
+    expect(variant.versions.at(-1)?.content.text).toContain('created using AI');
+    expect(variant.versions.at(-1)?.checks).toContainEqual(
+      expect.objectContaining({ code: 'unneeded_disclosure', severity: 'warning' }),
+    );
   });
 });

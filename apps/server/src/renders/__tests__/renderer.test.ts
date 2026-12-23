@@ -408,13 +408,15 @@ describeWithDb('render worker', () => {
     expect(refused.status).toBe('done');
     expect(refused.aiBadge).toBe(false);
     expect(refused.slots).toMatchObject([{ status: 'unresolved', mediaId: null }]);
-    expect(refused.checks).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: 'generation_refused', where: 'image media' }),
-        // The renderer reports the empty picture slot: the gap is shown, not hidden.
-        expect.objectContaining({ code: 'missing_image', severity: 'error' }),
-      ]),
-    );
+    // The gap is shown, once: the refusal says why the picture is missing, and the renderer's
+    // own "picture missing" for the same picture is not added on top.
+    expect(refused.checks).toEqual([
+      expect.objectContaining({
+        code: 'generation_refused',
+        where: 'image media',
+        severity: 'error',
+      }),
+    ]);
     expect(await costRows(policyCase.db)).toEqual([]);
 
     const budgetCase = await setup({ policy: { ...POLICY, weeklyCapUsd: 0 } });
@@ -433,8 +435,11 @@ describeWithDb('render worker', () => {
     const detail = must(await getPost(budgetCase.db, b.id));
     expect(must(detail.versions[0]).allChecks).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ source: 'render', code: 'missing_image' }),
+        expect.objectContaining({ source: 'render', code: 'generation_refused' }),
       ]),
+    );
+    expect(must(detail.versions[0]).allChecks).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'missing_image' })]),
     );
   });
 
@@ -475,6 +480,42 @@ describeWithDb('render worker', () => {
         }),
       ]),
     );
+  });
+
+  it('flags each missing carousel picture once (generation off), not twice', async () => {
+    const { renderer, post, latestRender } = await setup();
+    const none: ImageModel = {
+      provider: 'none',
+      model: 'none',
+      generate: async () => ({ kind: 'no-generation', step: 'image', reason: 'off' }),
+    };
+    const slide = (n: number) => ({
+      slot: `slide-${n}`,
+      source: 'generate' as const,
+      query: null,
+      prompt: `A frozen hose bib, slide ${n}`,
+      alt: `A frozen outdoor tap, slide ${n}`,
+    });
+    const created = await post({
+      text: 'Frozen hose bibs: three checks before the cold snap.',
+      media: [],
+      slides: [
+        { headline: 'Disconnect the hose', body: 'Water left inside freezes and splits the pipe.' },
+        { headline: 'Shut the inside valve', body: 'Then open the tap outside to drain it.' },
+        { headline: 'Cover the tap', body: 'A foam cover keeps the cold off.' },
+      ],
+      mediaPlan: { templateId: 'tips-carousel', slots: [slide(1), slide(2), slide(3)] },
+    });
+    await renderer({ image: none }).sweep();
+    const set = await latestRender(created.id);
+    expect(set.slots.map((s) => s.status)).toEqual(['unresolved', 'unresolved', 'unresolved']);
+    const errors = set.checks.filter((c) => c.severity === 'error');
+    // One cause, one flag: "No picture (slide-N media)", never also "Picture missing (slide-N)".
+    expect(errors.map((c) => [c.code, c.where])).toEqual([
+      ['media_unresolved', 'slide-1 media'],
+      ['media_unresolved', 'slide-2 media'],
+      ['media_unresolved', 'slide-3 media'],
+    ]);
   });
 
   it('stores a video job, resumes it after a restart and settles it exactly once', async () => {

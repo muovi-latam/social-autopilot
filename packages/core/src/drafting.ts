@@ -74,6 +74,7 @@ export type MediaPlan = z.infer<typeof mediaPlanSchema>;
  * - `template`: the template does not exist, has another format or no size for the platform;
  * - `slide_text`: a slide headline or body longer than the carousel guidance;
  * - `brand_rule`, `missing_disclosure`: the brand's rules.yaml (core `checkRules`);
+ * - `unneeded_disclosure`: the text says a picture was made with AI while none is (a warning);
  * - `placeholder`: a `{{...}}` left unresolved;
  * - `check_figure`: a number, price, percentage or date not found in the cited signals;
  * - `check_quote`: a quotation not found in the cited signals;
@@ -90,6 +91,7 @@ export const draftCheckCodeSchema = z.enum([
   'slide_text',
   'brand_rule',
   'missing_disclosure',
+  'unneeded_disclosure',
   'placeholder',
   'check_figure',
   'check_quote',

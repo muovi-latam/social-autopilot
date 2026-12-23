@@ -5,7 +5,7 @@ import type {
   PostingHistoryResponse,
   PostingKit,
 } from '@social-autopilot/core';
-import { MANUAL_UNDO_WINDOW_MINUTES } from '@social-autopilot/core';
+import { MANUAL_UNDO_WINDOW_MINUTES, zonedParts } from '@social-autopilot/core';
 import {
   fetchKit,
   fetchPostingHistory,
@@ -37,10 +37,13 @@ const kb = (bytes: number) =>
  */
 export function PostingKitPanel({
   post,
+  timeZone,
   reviewer,
   onChange,
 }: {
   post: PostDetail;
+  /** The brand's time zone: every time here is shown in it, like the rest of the page. */
+  timeZone: string;
   reviewer: string;
   onChange: () => Promise<void>;
 }) {
@@ -48,6 +51,10 @@ export function PostingKitPanel({
   const [history, setHistory] = useState<PostingHistoryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const at = (instant: string) => {
+    const parts = zonedParts(instant, timeZone);
+    return `${parts.date} ${parts.time} ${timeZone}`;
+  };
 
   const load = useCallback(
     (signal?: AbortSignal) =>
@@ -159,7 +166,7 @@ export function PostingKitPanel({
         <div className="space-y-1">
           <p>
             Posted by <strong>{current.publishedBy}</strong>
-            {current.publishedAt && ` on ${new Date(current.publishedAt).toLocaleString()}`}
+            {current.publishedAt && ` on ${at(current.publishedAt)}`}
             {current.permalink && (
               <>
                 {' · '}
@@ -176,7 +183,7 @@ export function PostingKitPanel({
           </p>
           {history?.undoUntil && (
             <ReasonForm
-              label={`Undo (until ${new Date(history.undoUntil).toLocaleTimeString()})`}
+              label={`Undo (until ${zonedParts(history.undoUntil, timeZone).time} ${timeZone})`}
               submit="Undo"
               disabled={busy}
               onSubmit={(reason) => run(() => undoPosted(post.id, { by: reviewer.trim(), reason }))}
@@ -219,7 +226,7 @@ export function PostingKitPanel({
         <ul className="text-xs text-slate-600" aria-label="Posting history">
           {history.events.map((event) => (
             <li key={event.id}>
-              {new Date(event.at).toLocaleString()}: {EVENT_LABEL[event.kind]} by {event.by}
+              {at(event.at)}: {EVENT_LABEL[event.kind]} by {event.by}
               {event.reason && ` (${event.reason})`}
             </li>
           ))}

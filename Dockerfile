@@ -33,8 +33,13 @@ COPY --from=build /app/packages/render/dist packages/render/dist
 COPY packages/render/fonts packages/render/fonts
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY apps/server/prompts apps/server/prompts
-# Platform limits: the drafter reads the same file as the skills' linter.
+# The skills/_lib files the server reads, at the same place (apps/server/src/skillsLib.ts lists
+# them; a test checks every one is copied here): platform limits for the drafter, and the stock
+# phrasing and hook lexicons for the quality checks. Without the lexicons the server refuses
+# to start in production.
 COPY skills/_lib/platforms.json skills/_lib/platforms.json
+COPY skills/_lib/slop.json skills/_lib/slop.json
+COPY skills/_lib/hooks.json skills/_lib/hooks.json
 # The media library (MEDIA_DIR); docker-compose.yml mounts a volume here. Owned by node so a
 # new named volume starts writable. sharp brings its own libvips (the linuxmusl build from the
 # lockfile) and HEIC is decoded in WebAssembly, so no system packages are needed.

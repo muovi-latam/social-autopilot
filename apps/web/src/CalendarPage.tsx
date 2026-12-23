@@ -9,6 +9,7 @@ import type {
 import { addDays, platformSchema, zonedParts, zonedToUtc } from '@social-autopilot/core';
 import { fetchCalendar, fetchConnections, schedulePost } from './api';
 import { PostPanel } from './PostPanel';
+import { platformName } from './platformNames';
 
 const REVIEWER_KEY = 'social-autopilot.reviewer';
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
@@ -398,8 +399,8 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
                               className={`w-full truncate rounded border px-1 py-0.5 text-left text-xs ${STATUS_STYLE[entry.post.status]} ${selected === entry.post.id ? 'outline-2 outline-slate-900' : ''}`}
                             >
                               {timeOf(entry) ? `${timeOf(entry)} ` : ''}
-                              <span className="font-medium capitalize">
-                                {entry.post.platform}
+                              <span className="font-medium">
+                                {platformName(entry.post.platform)}
                               </span>{' '}
                               {entry.blockingCount > 0 ? '⚠ ' : ''}
                               {entry.topicTitle ?? entry.excerpt}
@@ -419,6 +420,7 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
           <PostPanel
             key={selected}
             postId={selected}
+            plannedFor={entries.find((e) => e.post.id === selected)?.plannedFor ?? null}
             timeZone={timeZone}
             reviewer={reviewer}
             onClose={() => setSelected(null)}

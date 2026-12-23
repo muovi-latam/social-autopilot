@@ -3,7 +3,13 @@ import type { DraftCheck } from '../drafting.js';
 import type { RenderSet } from '../rendering.js';
 import type { PostContent } from '../records.js';
 import type { QualityCheck, ReviewInput } from '../review.js';
-import { buildReview, checkPenalty, draftCheckBlocking, qualityScore } from '../review.js';
+import {
+  buildReview,
+  checkPenalty,
+  draftCheckBlocking,
+  qualityScore,
+  reviewSummary,
+} from '../review.js';
 
 const VERSION = '00000000-0000-4000-8000-0000000000a1';
 const POST = '00000000-0000-4000-8000-0000000000b1';
@@ -210,5 +216,31 @@ describe('the quality score', () => {
       }),
     );
     expect(review.qualityScore).toBe(100 - 20 - 2);
+  });
+});
+
+describe('the verdict line of a version', () => {
+  const c = (blocking: boolean, severity: 'error' | 'warning' | 'info') => ({ blocking, severity });
+
+  it('counts every source: a clean draft with a render error is not "no problems"', () => {
+    // A render error (blocking) and a render warning; the drafting checks are empty.
+    expect(reviewSummary([c(true, 'error'), c(true, 'error'), c(false, 'warning')])).toEqual({
+      blocking: 2,
+      warnings: 1,
+      text: '2 must-fix problems, 1 warning to check.',
+    });
+    expect(reviewSummary([c(true, 'error')]).text).toBe('1 must-fix problem.');
+    expect(reviewSummary([c(false, 'warning'), c(false, 'warning')]).text).toBe(
+      'No must-fix problems; 2 warnings to check.',
+    );
+  });
+
+  it('says "no problems" only when nothing but notes is left', () => {
+    expect(reviewSummary([]).text).toBe('No problems found by the checks.');
+    expect(reviewSummary([c(false, 'info')])).toMatchObject({ blocking: 0, warnings: 0 });
+  });
+
+  it('an AI label without AI media is a warning that does not block', () => {
+    expect(draftCheckBlocking({ code: 'unneeded_disclosure', hardLimit: false })).toBe('never');
   });
 });

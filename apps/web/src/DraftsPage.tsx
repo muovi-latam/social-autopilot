@@ -6,14 +6,20 @@ import type {
   DraftTopic,
   DraftsResponse,
   PostDetail,
-  PostVersion,
   SignalRef,
 } from '@social-autopilot/core';
-import { addDays, plannedTopicPayloadSchema, weekStartOf } from '@social-autopilot/core';
+import {
+  addDays,
+  draftCheckBlocking,
+  plannedTopicPayloadSchema,
+  reviewSummary,
+  weekStartOf,
+} from '@social-autopilot/core';
 import { draftTopic, fetchDrafts, redraftPost, swapSlotMedia } from './api';
 import { MediaPicker } from './MediaPicker';
 import { MediaThumb } from './MediaThumb';
 import { RenderPreview } from './RenderPreview';
+import { PLATFORM_NAMES } from './platformNames';
 
 const REVIEWER_KEY = 'social-autopilot.reviewer';
 
@@ -28,15 +34,6 @@ const dayLabel = (date: string | null) =>
         timeZone: 'UTC',
       })
     : 'No day';
-
-const PLATFORM_NAMES: Record<string, string> = {
-  instagram: 'Instagram',
-  facebook: 'Facebook',
-  x: 'X',
-  youtube: 'YouTube',
-  linkedin: 'LinkedIn',
-  tiktok: 'TikTok',
-};
 
 type Load =
   | { kind: 'loading' }
@@ -440,7 +437,35 @@ async function swap(actions: SlotActions, slotIndex: number, mediaId: string) {
   }
 }
 
-function VersionBody({ version, ...actions }: { version: PostVersion } & SlotActions) {
+type DetailVersion = PostDetail['versions'][number];
+
+/**
+ * The verdict line of a version: over every check of its review (drafting, render, media, the
+ * model's) when the server sent one, otherwise over the drafting checks it has.
+ */
+function VersionSummary({ version }: { version: DetailVersion }) {
+  const checks =
+    version.review?.checks ??
+    version.checks.map((c) => ({
+      blocking: draftCheckBlocking(c) !== 'never',
+      severity: c.severity,
+    }));
+  const summary = reviewSummary(checks);
+  const tone =
+    summary.blocking > 0
+      ? 'text-red-800'
+      : summary.warnings > 0
+        ? 'text-amber-900'
+        : 'text-green-800';
+  return (
+    <p className={`font-medium ${tone}`}>
+      {summary.blocking === 0 && summary.warnings === 0 ? '✓ ' : ''}
+      {summary.text}
+    </p>
+  );
+}
+
+function VersionBody({ version, ...actions }: { version: DetailVersion } & SlotActions) {
   const { content } = version;
   const plan = content.mediaPlan;
   return (
@@ -474,6 +499,12 @@ function VersionBody({ version, ...actions }: { version: PostVersion } & SlotAct
       {plan && (
         <div>
           <p className="font-medium">Media plan: {plan.templateId ?? 'text only'}</p>
+          {!plan.templateId && plan.slots.some((slot) => slot.source !== 'none') && (
+            <p className="text-amber-900">
+              No template fits this platform, so these pictures are never rendered: the post goes
+              out as text. Ask for a new version to drop them.
+            </p>
+          )}
           {plan.slots.length > 0 && (
             <ul className="mt-1 space-y-2">
               {plan.slots.map((slot, i) => (
@@ -486,6 +517,7 @@ function VersionBody({ version, ...actions }: { version: PostVersion } & SlotAct
         </div>
       )}
       <Checks checks={version.checks} slots={plan?.slots ?? []} {...actions} />
+      <VersionSummary version={version} />
     </div>
   );
 }
@@ -570,6 +602,7 @@ const CHECK_LABEL: Partial<Record<DraftCheck['code'], string>> = {
   check_figure: 'Check figure',
   check_quote: 'Check quote',
   missing_disclosure: 'Missing disclosure',
+  unneeded_disclosure: 'AI label without AI media',
   brand_rule: 'Brand rule',
   placeholder: 'Placeholder',
   no_library_match: 'No library match',
@@ -594,9 +627,9 @@ function Checks({
     setBusy(false);
   };
 
-  if (checks.length === 0) {
-    return <p className="text-green-800">✓ No problems found by the checks.</p>;
-  }
+  // The verdict over every check is VersionSummary's: an empty list here says nothing about
+  // the render or the review.
+  if (checks.length === 0) return null;
   return (
     <ul className="space-y-1" aria-label="Checks">
       {checks.map((check, i) => (

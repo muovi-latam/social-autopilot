@@ -63,6 +63,27 @@ describeWithDb('runtime', () => {
     expect(run.reason).toMatch(/missing-models\.yaml not found/);
   });
 
+  it('refuses to start in production without the quality lexicons; warns in development', async () => {
+    const db = getDb();
+    const lexiconFiles = { slop: resolve(ROOT, 'skills/_lib/missing-slop.json') };
+    await expect(
+      createRuntime(configFor({}), db, {
+        env: {},
+        log: () => undefined,
+        warn: () => undefined,
+        lexiconFiles,
+      }),
+    ).rejects.toThrow(/quality lexicons unavailable: .*missing-slop\.json/);
+    const warnings: string[] = [];
+    await createRuntime(configFor({ NODE_ENV: 'development' }), db, {
+      env: {},
+      log: () => undefined,
+      warn: (m) => warnings.push(m),
+      lexiconFiles,
+    });
+    expect(warnings.join('\n')).toMatch(/quality lexicons unavailable/);
+  });
+
   it('serves the topic approval flow over HTTP', async () => {
     const db = getDb();
     const runtime = await createRuntime(configFor({}), db, {

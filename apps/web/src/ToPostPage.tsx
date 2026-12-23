@@ -3,6 +3,7 @@ import type { BrandInfo, ToPostItem } from '@social-autopilot/core';
 import { zonedParts } from '@social-autopilot/core';
 import { fetchToPost } from './api';
 import { PostPanel } from './PostPanel';
+import { platformName } from './platformNames';
 
 const REVIEWER_KEY = 'social-autopilot.reviewer';
 const REFRESH_MS = 60_000;
@@ -97,7 +98,7 @@ export function ToPostPage({ brand, onSpend }: { brand: BrandInfo | null; onSpen
       </div>
 
       <p role="status" aria-live="polite" className="mb-3 text-sm">
-        {due > 0 ? `${due} post(s) to put up now.` : loaded ? 'Nothing to post right now.' : ''}
+        {due > 0 ? `${due} post(s) to put up now.` : loaded ? 'Nothing is due yet.' : ''}
       </p>
       {error && (
         <p role="alert" className="text-red-700">
@@ -128,7 +129,7 @@ export function ToPostPage({ brand, onSpend }: { brand: BrandInfo | null; onSpen
                         >
                           <span className="font-medium">{STATE_TEXT[item.state]}</span> ·{' '}
                           {at.date === today ? at.time : `${at.date} ${at.time}`} ·{' '}
-                          <span className="capitalize">{item.platform}</span> {item.format} ·{' '}
+                          <span>{platformName(item.platform)}</span> {item.format} ·{' '}
                           {item.topicTitle ?? item.excerpt}
                         </button>
                       </li>

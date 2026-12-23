@@ -8,7 +8,8 @@ import type {
   PostFormat,
 } from '@social-autopilot/core';
 import type { Database } from '../db/types.js';
-import { getMediaItem, searchLibrary } from '../store/index.js';
+import { getMediaItem, listMedia, searchLibrary } from '../store/index.js';
+import type { LibraryEntry } from './prompt.js';
 
 /**
  * Real photos first (issue #27): after a draft is written and before its version is stored,
@@ -151,3 +152,38 @@ export async function resolveMediaPlan(
 }
 
 export { usableItem };
+
+/** At most this many library items are shown to the drafter, newest first. */
+export const LIBRARY_PROMPT_ITEMS = 30;
+const MAX_TAGS = 8;
+const MAX_ALT_CHARS = 160;
+
+/**
+ * What the brand's library holds, for the drafter to write `library` queries that match: the
+ * usable items of the kind the post takes, newest first, as tags and a description. No file
+ * names, storage keys, uploaders or ids. Bounded: LIBRARY_PROMPT_ITEMS items, MAX_TAGS tags
+ * each, the description cut at MAX_ALT_CHARS characters.
+ */
+export async function libraryOverview(
+  db: Kysely<Database>,
+  brandId: string,
+  format: PostFormat,
+): Promise<{ items: LibraryEntry[]; total: number }> {
+  const kind = slotKindFor(format);
+  const { items, total } = await listMedia(db, brandId, {
+    usable: true,
+    ...(kind ? { kind } : {}),
+    limit: LIBRARY_PROMPT_ITEMS,
+  });
+  return {
+    total,
+    items: items.map((item) => {
+      const text = (item.alt ?? item.description)?.trim() || null;
+      return {
+        kind: item.kind,
+        tags: item.tags.slice(0, MAX_TAGS),
+        alt: text && text.length > MAX_ALT_CHARS ? `${text.slice(0, MAX_ALT_CHARS - 1)}…` : text,
+      };
+    }),
+  };
+}

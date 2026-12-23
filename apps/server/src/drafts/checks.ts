@@ -9,6 +9,7 @@ import type {
 } from '@social-autopilot/core';
 import { checkRules } from '@social-autopilot/core';
 import type { NumericLimit, PlatformLimits } from './platformLimits.js';
+import { THREAD_SEPARATOR } from './writePost.js';
 import {
   HASHTAG_RE,
   MENTION_RE,
@@ -79,6 +80,95 @@ export function disclosureConditions(
   );
   if (!generates) return [];
   return [format === 'video' ? 'ai_video' : 'ai_image'];
+}
+
+/** The brand kit's AI-media disclosure texts (`ai_image`, `ai_video`). */
+export function aiDisclosureTexts(kit: BrandKit): string[] {
+  return kit.rules.required_disclosures
+    .filter((d) => d.when === 'ai_image' || d.when === 'ai_video')
+    .map((d) => d.text.trim())
+    .filter(Boolean);
+}
+
+/** Lower case, every run of punctuation and spaces as one space: "Image generated with AI." ≈ "image generated with ai". */
+const loose = (value: string) =>
+  ` ${value
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()} `;
+
+/** Close variants of an AI-media claim that are not the kit's own words. */
+const AI_MEDIA_CLAIM = [
+  /\b(?:image|picture|photo|visual|graphic|illustration|video|clip)s?\s+(?:was\s+|were\s+|is\s+|are\s+)?(?:generated|created|made)\s+(?:with|by|using)\s+(?:an?\s+)?(?:ai|artificial intelligence)\b/iu,
+  /\bai[- ](?:generated|created|made)\s+(?:image|picture|photo|visual|graphic|illustration|video|clip)s?\b/iu,
+];
+
+/** The first AI-media disclosure (the kit's text or a close variant) in a piece of text. */
+export function findAiDisclosure(text: string, kit: BrandKit): string | null {
+  const haystack = loose(text);
+  const own = aiDisclosureTexts(kit).find((d) => haystack.includes(loose(d)));
+  if (own) return own;
+  for (const pattern of AI_MEDIA_CLAIM) {
+    const match = pattern.exec(text);
+    if (match) return match[0];
+  }
+  return null;
+}
+
+/**
+ * The reverse of `missing_disclosure`: the text says a picture was made with AI while no slot
+ * of the version is (no `generate` slot, no library item that was itself AI-generated). A
+ * false claim, so a warning a redraft fixes; it does not block approval on its own, because a
+ * superfluous label misleads no one into trusting a fake picture (the label the law and the
+ * platforms ask for is the other way round).
+ */
+function unneededDisclosureChecks(input: CheckDraftInput, fields: Field[]): DraftCheck[] {
+  if (disclosureConditions(input.format, input.content).length > 0) return [];
+  for (const field of fields) {
+    if (field.where.endsWith('alt text')) continue;
+    const match = findAiDisclosure(field.text, input.kit);
+    if (!match) continue;
+    return [
+      {
+        code: 'unneeded_disclosure',
+        severity: 'warning',
+        where: field.where,
+        message:
+          'says a picture was made with AI, but no picture of this post is AI-generated: remove the AI label',
+        match,
+        hardLimit: false,
+      },
+    ];
+  }
+  return [];
+}
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Removes the kit's AI disclosure where it stands as its own sentence or line, word for word
+ * (case, a final period and surrounding spaces aside). A variant, or the words inside a longer
+ * sentence, are left for a person: the `unneeded_disclosure` check flags them.
+ */
+export function stripAiDisclosure(text: string, kit: BrandKit): string {
+  let out = text;
+  for (const disclosure of aiDisclosureTexts(kit)) {
+    const body = escapeRegExp(disclosure.replace(/[.!]+$/u, ''));
+    // On its own line, or as the last sentence of a line after a sentence end.
+    out = out
+      .replace(new RegExp(`^[ \\t]*${body}[.!]?[ \\t]*(?:\\r?\\n|$)`, 'gimu'), '')
+      .replace(new RegExp(`([.!?])[ \\t]+${body}[.!]?[ \\t]*$`, 'gimu'), '$1');
+  }
+  return out.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** The content with the kit's AI disclosure taken out of its text (every post of a thread). */
+export function withoutAiDisclosure(content: PostContent, kit: BrandKit): PostContent {
+  if (content.thread && content.thread.length > 1) {
+    const thread = content.thread.map((part) => stripAiDisclosure(part, kit));
+    return { ...content, thread, text: thread.join(THREAD_SEPARATOR) };
+  }
+  return { ...content, text: stripAiDisclosure(content.text, kit) };
 }
 
 const words = (text: string) => text.trim().split(/\s+/u).filter(Boolean).length;
@@ -394,6 +484,7 @@ export function checkDraft(input: CheckDraftInput): DraftCheck[] {
     ...templateChecks(input),
     ...slideChecks(input.content),
     ...brandChecks(input, fields),
+    ...unneededDisclosureChecks(input, fields),
     ...placeholderChecks(fields),
     ...factChecks(fields, input.signals),
   ];

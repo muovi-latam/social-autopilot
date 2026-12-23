@@ -23,13 +23,13 @@ import {
 } from './platformLimits.js';
 
 /**
- * The drafter's prompt. The system prompt is a versioned file (prompts/draft.v2.md) with the
+ * The drafter's prompt. The system prompt is a versioned file (prompts/draft.v3.md) with the
  * platform's guidance (prompts/platforms/<platform>.md, distilled from the skills) and the
  * data-block rules filled in. Everything from outside the code (the brand kit, the topic, the
  * signals, a previous draft) goes into the user message inside data blocks.
  */
 
-export const DRAFT_PROMPT_VERSION = 'draft.v2';
+export const DRAFT_PROMPT_VERSION = 'draft.v3';
 
 const PROMPTS_DIR = resolve(import.meta.dirname, '..', '..', 'prompts');
 
@@ -67,6 +67,23 @@ export function templatesFor(kit: BrandKit, platform: Platform, format: PostForm
   return kit.templates.filter((t) => t.format === wanted && t.sizes[platform] !== undefined);
 }
 
+/** One usable library item as the drafter sees it: what it shows, never where it is stored. */
+export interface LibraryEntry {
+  kind: 'image' | 'video';
+  tags: string[];
+  alt: string | null;
+}
+
+/** What the media plan of this draft may use. */
+export interface DraftMedia {
+  /** Whether a slot may be `generate` (the media step for this format is on). */
+  generate: boolean;
+  /** A bounded sample of the brand's usable library items, newest first. */
+  library: readonly LibraryEntry[];
+  /** How many usable items the library holds in all (the sample may be shorter). */
+  libraryTotal: number;
+}
+
 export interface DraftPromptInput {
   brandName: string;
   kit: BrandKit;
@@ -76,6 +93,7 @@ export interface DraftPromptInput {
   format: PostFormat;
   signals: readonly Signal[];
   limits: PlatformLimits;
+  media: DraftMedia;
   /** For a redraft: the version to change and what the person asked for. */
   previous?: { content: PostContent; templateId: string | null; instruction: string };
 }
@@ -122,7 +140,9 @@ function describeLimits(input: DraftPromptInput): string[] {
 }
 
 function describeTemplates(templates: Template[], platform: Platform): string {
-  if (templates.length === 0) return 'No template fits: set template_id to null.';
+  if (templates.length === 0) {
+    return 'No template fits: set template_id to null and leave slots empty; the post is text only, with no picture.';
+  }
   return templates
     .map((t) => {
       const size = t.sizes[platform];
@@ -134,6 +154,34 @@ function describeTemplates(templates: Template[], platform: Platform): string {
       return `- ${t.id}: ${t.name}; ${size?.width}x${size?.height}; text slots ${slots}${extra.length ? `; ${extra.join('; ')}` : ''}`;
     })
     .join('\n');
+}
+
+/**
+ * What the media plan may use, in words: the slot sources allowed, and whether AI imagery may be
+ * claimed. Generation off means no slot is `generate` (the tool refuses it) and the text never
+ * says a picture is AI-generated.
+ */
+function describeMedia(media: DraftMedia, hasTemplates: boolean): string[] {
+  if (!hasTemplates) return ['- No picture: the post is text only. Never say it has an AI image.'];
+  const library =
+    media.libraryTotal === 0
+      ? "- The brand's library is empty: a `library` slot finds nothing yet (a person can upload one)."
+      : `- The brand's library holds ${media.libraryTotal} usable item(s); the \`library\` block lists ${
+          media.library.length === media.libraryTotal
+            ? 'them'
+            : `the newest ${media.library.length}`
+        }. Write each \`query\` from their tags and descriptions.`;
+  if (media.generate) {
+    return [
+      "- Slot sources: `library` (the brand's own photos, preferred), `generate` (an AI picture, a fallback) or `none`.",
+      library,
+    ];
+  }
+  return [
+    "- AI generation is OFF for this post's media: never use `generate` (it is refused). Use `library` with a `query`, or `none`.",
+    '- Nothing in this post is AI-generated: never write an AI disclosure or say a picture was made with AI.',
+    library,
+  ];
 }
 
 export function buildDraftUserMessage(input: DraftPromptInput): string {
@@ -174,6 +222,12 @@ export function buildDraftUserMessage(input: DraftPromptInput): string {
     '',
     '## Templates you may use',
     describeTemplates(templates, platform),
+    '',
+    '## Media',
+    ...describeMedia(input.media, templates.length > 0),
+    ...(templates.length > 0 && input.media.library.length > 0
+      ? [dataBlock('library', json(input.media.library))]
+      : []),
     '',
     '## Brand',
     dataBlock('brand_name', input.brandName),

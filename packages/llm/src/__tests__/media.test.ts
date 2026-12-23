@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MediaDownloadError } from '../errors.js';
 import { downloadMedia, hostAllowed, materialize } from '../media/download.js';
+import { createNoImageModel, createNoVideoModel, generatesMedia } from '../media/none.js';
 import { getPath, parsePath } from '../media/path.js';
 import { envRefs, placeholders, render } from '../media/template.js';
 import { wavDuration } from '../providers/googleMedia.js';
@@ -158,5 +159,15 @@ describe('media downloads', () => {
   it('reads a WAV duration from its header', () => {
     expect(wavDuration(Buffer.from(wavBase64(1.5), 'base64'))).toBeCloseTo(1.5, 5);
     expect(wavDuration(fakeBytes(100))).toBeUndefined();
+  });
+});
+
+describe('generatesMedia', () => {
+  it('is false for no model and for provider none, true for a real adapter', () => {
+    expect(generatesMedia(null)).toBe(false);
+    expect(generatesMedia(undefined)).toBe(false);
+    expect(generatesMedia(createNoImageModel('use the photos in the media library'))).toBe(false);
+    expect(generatesMedia(createNoVideoModel())).toBe(false);
+    expect(generatesMedia({ provider: 'openai' })).toBe(true);
   });
 });

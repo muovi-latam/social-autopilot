@@ -7,7 +7,8 @@ import type {
   TextModel,
   VideoModel,
 } from '@social-autopilot/llm';
-import { createStepModels, ModelConfigError } from '@social-autopilot/llm';
+import { createStepModels, generatesMedia, ModelConfigError } from '@social-autopilot/llm';
+import type { MediaGeneration } from '../drafts/writePost.js';
 import { loadModelsConfig } from '@social-autopilot/llm/node';
 import type { Config } from '../config.js';
 import { resolveWithExample } from '../config.js';
@@ -96,4 +97,12 @@ export function mediaModel(
     model: null,
     problem: problems?.length ? problems.join('; ') : `the ${step} step is not configured`,
   };
+}
+
+/**
+ * What the `image` and `video` steps can make: a step that is off (`provider: none`), missing or
+ * unusable (no key, no price) generates nothing, and the drafter must not plan on it.
+ */
+export function mediaGeneration(set: StepModelSet): MediaGeneration {
+  return { image: generatesMedia(set.models.image), video: generatesMedia(set.models.video) };
 }

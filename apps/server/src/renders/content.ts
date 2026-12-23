@@ -144,6 +144,33 @@ export function rendererPlan(
   };
 }
 
+/**
+ * Whether the renderer's "picture missing" for `label` is the picture of the slot drawn under
+ * `key`: the same missing picture, reported twice. The renderer labels a missing picture by
+ * where it draws it (packages/render: an image template by its picture id, a carousel slide as
+ * `slide-N`, or `slide-N-<id>` when the template has several pictures, a video beat as
+ * `beat N image`); `key` is the slot's key from `slotKeys`.
+ */
+export function sameMissingPicture(
+  label: string,
+  key: string,
+  template: Pick<Template, 'format' | 'layout'>,
+): boolean {
+  const pictures = template.layout?.images.map((i) => i.id) ?? [];
+  const ids = pictures.length > 0 ? pictures : ['image'];
+  if (template.format === 'carousel') {
+    // The plan fills a slide's first picture only.
+    return ids.length === 1 ? label === key : label === `${key}-${ids[0]}`;
+  }
+  if (template.format === 'video') {
+    const beat = /^beat-(\d+)$/.exec(key);
+    return beat !== null && label === `beat ${beat[1]} image`;
+  }
+  // Image: a slot with another name than the layout's single picture means that picture.
+  const id = ids.includes(key) ? key : ids.length === 1 ? ids[0] : undefined;
+  return id !== undefined && label === id;
+}
+
 const RATIOS = ['1:1', '4:5', '5:4', '3:4', '4:3', '2:3', '3:2', '9:16', '16:9', '21:9'];
 
 /**

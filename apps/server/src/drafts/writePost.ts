@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Platform, PostContent, PostFormat } from '@social-autopilot/core';
+import type { MediaSource, Platform, PostContent, PostFormat } from '@social-autopilot/core';
 import { mediaSourceSchema } from '@social-autopilot/core';
 import type { ToolDefinition } from '@social-autopilot/llm';
 
@@ -10,15 +10,43 @@ import type { ToolDefinition } from '@social-autopilot/llm';
 
 export const WRITE_POST_TOOL = 'write_post';
 
+/**
+ * What the configured media steps can make (models.yaml): `false` when the step is off
+ * (`provider: none`), missing, or unusable (no key, no price). The drafter is told, and the
+ * `generate` slot source is offered only when the step can make that kind of media.
+ */
+export interface MediaGeneration {
+  image: boolean;
+  video: boolean;
+}
+
+/**
+ * Whether a slot of a post in this format can be generated. A video slot uses the `video` step
+ * and falls back to a generated still (renders/renderer.ts), so either step will do.
+ */
+export const canGenerate = (format: PostFormat, generation: MediaGeneration) =>
+  format === 'video' ? generation.video || generation.image : generation.image;
+
 export interface WritePostContext {
   platform: Platform;
   format: PostFormat;
   /** Ids of the templates this draft may use; empty means a text-only post. */
   templateIds: readonly string[];
+  /** What the media steps can make; decides whether `generate` is an allowed slot source. */
+  generation: MediaGeneration;
+}
+
+/** The slot sources a draft in this context may use. */
+export function slotSources(context: WritePostContext): MediaSource[] {
+  return mediaSourceSchema.options.filter(
+    (source) => source !== 'generate' || canGenerate(context.format, context.generation),
+  );
 }
 
 export function writePostTool(context: WritePostContext): ToolDefinition {
   const { platform, format, templateIds } = context;
+  const sources = slotSources(context);
+  const generates = sources.includes('generate');
   const properties: Record<string, unknown> = {
     text: {
       type: 'string',
@@ -40,17 +68,21 @@ export function writePostTool(context: WritePostContext): ToolDefinition {
         template_id: {
           type: ['string', 'null'],
           ...(templateIds.length > 0 ? { enum: [...templateIds, null] } : {}),
-          description: 'One of the templates offered, or null for a text-only post.',
+          description:
+            'One of the templates offered, or null for a text-only post (then slots is empty).',
         },
         slots: {
           type: 'array',
+          description: 'The pictures of the template; empty when template_id is null.',
           items: {
             type: 'object',
             properties: {
               slot: { type: 'string', description: 'image, cover, slide-1, shot-1…' },
-              source: { type: 'string', enum: mediaSourceSchema.options },
+              source: { type: 'string', enum: sources },
               query: { type: 'string', description: 'library: what to look for.' },
-              prompt: { type: 'string', description: 'generate: what to make.' },
+              ...(generates
+                ? { prompt: { type: 'string', description: 'generate: what to make.' } }
+                : {}),
               alt: { type: 'string', description: 'Alt text; required unless source is none.' },
             },
             required: ['slot', 'source'],
@@ -116,10 +148,14 @@ const text = z.string().trim().min(1);
 
 export function writePostSchema(context: WritePostContext) {
   const { platform, format, templateIds } = context;
+  const sources = slotSources(context);
   const slot = z
     .object({
       slot: text.max(40),
-      source: mediaSourceSchema,
+      source: mediaSourceSchema.refine(
+        (source) => sources.includes(source),
+        `must be one of: ${sources.join(', ')} (AI generation is off for this post's media)`,
+      ),
       query: z.string().trim().min(1).max(300).nullish(),
       prompt: z.string().trim().min(1).max(1000).nullish(),
       alt: z.string().trim().min(1).max(500).nullish(),
@@ -241,7 +277,9 @@ export function toContent(output: WritePostOutput, context: WritePostContext): P
     hashtags,
     mediaPlan: {
       templateId: output.media_plan.template_id,
-      slots: output.media_plan.slots.map((s) => ({
+      // Without a template nothing is rendered: slots would be pictures that never exist (a
+      // "text only" post listing slides of AI pictures). A text-only plan has no slots.
+      slots: (output.media_plan.template_id === null ? [] : output.media_plan.slots).map((s) => ({
         slot: s.slot,
         source: s.source,
         query: s.source === 'library' ? (s.query ?? null) : null,
