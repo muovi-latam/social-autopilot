@@ -1,0 +1,70 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { BrandInfo, BudgetStatus } from '@social-autopilot/core';
+import { fetchBrand, fetchBudget } from './api';
+import { BudgetBadge } from './BudgetBadge';
+import { CalendarPage } from './CalendarPage';
+import { TopicsPage } from './TopicsPage';
+
+type Page = 'topics' | 'calendar';
+
+const pageFromHash = (): Page => (window.location.hash === '#/calendar' ? 'calendar' : 'topics');
+
+/** Header (brand, budget, navigation) and the current page. */
+export function App() {
+  const [page, setPage] = useState<Page>(pageFromHash);
+  const [brand, setBrand] = useState<BrandInfo | null>(null);
+  const [budget, setBudget] = useState<BudgetStatus | null>(null);
+
+  useEffect(() => {
+    const onHash = () => setPage(pageFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  const refreshBudget = useCallback(() => {
+    fetchBudget()
+      .then(setBudget)
+      .catch(() => setBudget(null));
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchBrand(controller.signal)
+      .then(setBrand)
+      .catch(() => setBrand(null));
+    refreshBudget();
+    return () => controller.abort();
+  }, [refreshBudget]);
+
+  const link = (target: Page, label: string) => (
+    <a
+      href={`#/${target}`}
+      aria-current={page === target ? 'page' : undefined}
+      className={
+        page === target
+          ? 'font-semibold text-slate-900 underline underline-offset-4'
+          : 'text-slate-600 hover:text-slate-900'
+      }
+    >
+      {label}
+    </a>
+  );
+
+  return (
+    <>
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <p className="text-lg font-semibold">{brand?.name ?? 'social-autopilot'}</p>
+            <BudgetBadge budget={budget} />
+          </div>
+          <nav aria-label="Main" className="flex gap-4">
+            {link('topics', 'Topics')}
+            {link('calendar', 'Calendar')}
+          </nav>
+        </div>
+      </header>
+      {page === 'topics' ? <TopicsPage brand={brand} onSpend={refreshBudget} /> : <CalendarPage />}
+    </>
+  );
+}

@@ -21,16 +21,42 @@ services:
     command: ['node', 'dist/db/migrate.js']
     environment: &server-env
       DATABASE_URL: postgres://${POSTGRES_USER:-autopilot}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-autopilot}
-      WEEKLY_PLAN_CRON: ${WEEKLY_PLAN_CRON:-0 9 * * 1}
+      # Inside the container; the port is published on 127.0.0.1 only (the API has no auth yet).
+      HOST: 0.0.0.0
+      WEEKLY_PLAN_CRON: ${WEEKLY_PLAN_CRON:-0 9 * * 4}
+      PLAN_TIMEZONE: ${PLAN_TIMEZONE:-UTC}
       WEEKLY_BUDGET_USD: ${WEEKLY_BUDGET_USD:-5}
       AI_ENABLED: ${AI_ENABLED:-true}
       AI_DISABLED_STEPS: ${AI_DISABLED_STEPS:-}
+      BRAND_KIT_DIR: ${BRAND_KIT_DIR:-brands/example}
+      BRAND_NAME: ${BRAND_NAME:-}
+      MODELS_CONFIG: /app/models.yaml
+      SOURCES_CONFIG: /app/sources.yaml
     depends_on:
       postgres: { condition: service_healthy }
 
   server:
     build: { context: ., target: server }
     environment: *server-env
+    # API keys (ANTHROPIC_API_KEY, GEMINI_API_KEY, GITHUB_TOKEN…) come from .env.
+    env_file: [{ path: .env, required: false }]
+    volumes: &config-volumes
+      - ./brands:/app/brands:ro
+      # Copy models.example.yaml and sources.example.yaml first; a missing file stops the start.
+      - {
+          type: bind,
+          source: ./models.yaml,
+          target: /app/models.yaml,
+          read_only: true,
+          bind: { create_host_path: false },
+        }
+      - {
+          type: bind,
+          source: ./sources.yaml,
+          target: /app/sources.yaml,
+          read_only: true,
+          bind: { create_host_path: false },
+        }
     ports:
       - '127.0.0.1:3000:3000'
     depends_on:
@@ -40,6 +66,8 @@ services:
     build: { context: ., target: server }
     command: ['node', 'dist/worker.js']
     environment: *server-env
+    env_file: [{ path: .env, required: false }]
+    volumes: *config-volumes
     depends_on:
       migrate: { condition: service_completed_successfully }
 

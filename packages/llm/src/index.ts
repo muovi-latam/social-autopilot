@@ -9,8 +9,14 @@ export * from './prompt.js';
 export { DEFAULT_RETRY, systemClock } from './metered.js';
 export type { Clock, RetryPolicy } from './metered.js';
 export { parseRetryAfter } from './http.js';
-export { createModels, modelsConfigSchema, parseModelsConfig } from './config.js';
-export type { CreateModelsDeps, Models, ModelsConfig, StepModelConfig } from './config.js';
+export { createModels, createStepModels, modelsConfigSchema, parseModelsConfig } from './config.js';
+export type {
+  CreateModelsDeps,
+  Models,
+  ModelsConfig,
+  StepModelConfig,
+  StepModels,
+} from './config.js';
 export type { AdapterOptions } from './providers/common.js';
 export { createAnthropicTextModel } from './providers/anthropic.js';
 export { createGoogleImageModel, createGoogleTextModel } from './providers/google.js';

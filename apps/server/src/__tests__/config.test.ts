@@ -35,4 +35,16 @@ describe('config', () => {
     );
     expect(() => loadConfig({ ...base, WEEKLY_BUDGET_USD: '-1' })).toThrow(/WEEKLY_BUDGET_USD/);
   });
+
+  it('binds to localhost, plans on Thursdays at 09:00 UTC, and checks the time zone', () => {
+    const config = loadConfig(base);
+    expect(config.HOST).toBe('127.0.0.1');
+    expect(config.WEEKLY_PLAN_CRON).toBe('0 9 * * 4');
+    expect(config.PLAN_TIMEZONE).toBe('UTC');
+    expect(config.MODELS_CONFIG).toBe('models.yaml');
+    expect(
+      loadConfig({ ...base, PLAN_TIMEZONE: 'America/Argentina/Buenos_Aires' }).PLAN_TIMEZONE,
+    ).toBe('America/Argentina/Buenos_Aires');
+    expect(() => loadConfig({ ...base, PLAN_TIMEZONE: 'Mars/Olympus' })).toThrow(/PLAN_TIMEZONE/);
+  });
 });

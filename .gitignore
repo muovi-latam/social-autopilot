@@ -5,3 +5,6 @@ dist/
 !.env.example
 *.log
 .DS_Store
+# Local copies of the example configs: they describe a real deployment.
+/models.yaml
+/sources.yaml

@@ -27,3 +27,10 @@ export function isWeekStart(date: string): boolean {
     parsed.getUTCDay() === 1
   );
 }
+
+/** `date` (`YYYY-MM-DD`) moved by `days` calendar days, as `YYYY-MM-DD`. */
+export function addDays(date: string, days: number): string {
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime())) throw new Error(`invalid date: ${date}`);
+  return new Date(parsed.getTime() + days * DAY_MS).toISOString().slice(0, 10);
+}

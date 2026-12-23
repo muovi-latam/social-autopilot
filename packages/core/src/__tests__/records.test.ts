@@ -5,7 +5,8 @@ import {
   recordCostSchema,
   reviewVersionSchema,
 } from '../records.js';
-import { isWeekStart, weekBounds, weekStartOf } from '../week.js';
+import { addDays, isWeekStart, weekBounds, weekStartOf } from '../week.js';
+import { plannedTopicPayloadSchema, updateTopicSchema } from '../planning.js';
 
 const brandId = '00000000-0000-4000-8000-000000000001';
 const topicId = '00000000-0000-4000-8000-000000000002';
@@ -28,6 +29,30 @@ describe('weeks', () => {
     expect(isWeekStart('2026-01-05')).toBe(true);
     expect(isWeekStart('2026-01-06')).toBe(false);
     expect(isWeekStart('2026-02-30')).toBe(false);
+  });
+});
+
+describe('planning shapes', () => {
+  it('moves dates by calendar days across months and years', () => {
+    expect(addDays('2026-01-05', 7)).toBe('2026-01-12');
+    expect(addDays('2025-12-29', 7)).toBe('2026-01-05');
+    expect(addDays('2026-03-02', -1)).toBe('2026-03-01');
+  });
+
+  it('reads an empty topic payload with defaults', () => {
+    expect(plannedTopicPayloadSchema.parse({})).toMatchObject({
+      angle: '',
+      platforms: [],
+      flags: [],
+      ruleViolations: [],
+      evergreen: false,
+    });
+  });
+
+  it('accepts only known topic edits, and at least one', () => {
+    expect(updateTopicSchema.safeParse({}).success).toBe(false);
+    expect(updateTopicSchema.safeParse({ status: 'approved' }).success).toBe(false);
+    expect(updateTopicSchema.parse({ title: ' New title ' })).toEqual({ title: 'New title' });
   });
 });
 

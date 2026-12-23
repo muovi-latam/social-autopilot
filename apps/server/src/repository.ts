@@ -1,14 +1,60 @@
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
+import type { BrandInfo, Platform } from '@social-autopilot/core';
+import {
+  addDays,
+  plannedTopicPayloadSchema,
+  topicDecisionBodySchema,
+  updateTopicSchema,
+} from '@social-autopilot/core';
 import type { AppDeps } from './app.js';
 import type { BudgetPolicy } from './config.js';
 import type { Database } from './db/types.js';
-import { brandExists, budgetStatus } from './store/index.js';
+import { topicViolations } from './planner/proposals.js';
+import type { Runtime } from './runtime.js';
+import {
+  StoreError,
+  brandExists,
+  budgetStatus,
+  createNote,
+  decideTopic,
+  editProposedTopic,
+  getSignals,
+  getTopic,
+  listNotes,
+  listPlanRuns,
+  listTopics,
+  notFound,
+} from './store/index.js';
 
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
-export function createRepository(db: Kysely<Database>, policy: BudgetPolicy): AppDeps {
+type RuntimeView = Pick<Runtime, 'brand' | 'plan' | 'collect' | 'nextWeekStart'>;
+
+export function createRepository(
+  db: Kysely<Database>,
+  policy: BudgetPolicy,
+  runtime: RuntimeView,
+): AppDeps {
+  const { brand, kit } = runtime.brand;
+  const brandInfo: BrandInfo = {
+    id: brand.id,
+    slug: brand.slug,
+    name: brand.name,
+    audiences: kit.audiences.map((a) => ({
+      id: a.id,
+      description: a.description,
+      platforms: a.platforms,
+    })),
+  };
+  /** The planner, notes and sources run for the brand this deployment loaded. */
+  const requireLoadedBrand = (brandId: string) => {
+    if (brandId !== brand.id) throw notFound('loaded brand', brandId);
+  };
+
   return {
+    brand: brandInfo,
+    nextWeekStart: () => runtime.nextWeekStart(),
     async ping() {
       await sql`select 1`.execute(db);
     },
@@ -36,6 +82,98 @@ export function createRepository(db: Kysely<Database>, policy: BudgetPolicy): Ap
     async getBudget(brandId) {
       if (!(await brandExists(db, brandId))) return null;
       return budgetStatus(db, policy, brandId);
+    },
+    async listTopics(brandId, weekStart) {
+      const topics = await listTopics(db, brandId, weekStart);
+      const signals = await getSignals(
+        db,
+        brandId,
+        topics.flatMap((t) => t.signalIds),
+      );
+      const [latestRun] = await listPlanRuns(db, brandId, weekStart, 1);
+      return {
+        weekStart,
+        topics,
+        signals: signals.map((s) => ({
+          id: s.id,
+          source: s.source,
+          summary: s.summary,
+          sourceUrl: s.sourceUrl,
+          observedAt: s.observedAt,
+        })),
+        latestRun: latestRun ?? null,
+      };
+    },
+    async decideTopic(topicId, body) {
+      const data = topicDecisionBodySchema.parse(body);
+      return decideTopic(db, { topicId, ...data });
+    },
+    async updateTopic(topicId, body) {
+      const patch = updateTopicSchema.parse(body);
+      const existing = await getTopic(db, topicId);
+      if (!existing || existing.brandId !== brand.id) throw notFound('topic', topicId);
+      return editProposedTopic(db, topicId, (current) => {
+        const payload = plannedTopicPayloadSchema.parse(current.payload);
+        if (
+          patch.audience !== undefined &&
+          patch.audience !== null &&
+          !kit.audiences.some((a) => a.id === patch.audience)
+        ) {
+          throw new StoreError('invalid', `unknown audience "${patch.audience}"`);
+        }
+        if (
+          patch.plannedFor !== undefined &&
+          patch.plannedFor !== null &&
+          (patch.plannedFor < current.weekStart || patch.plannedFor > addDays(current.weekStart, 6))
+        ) {
+          throw new StoreError(
+            'invalid',
+            `plannedFor must be within the week ${current.weekStart} to ${addDays(current.weekStart, 6)}`,
+          );
+        }
+        const title = patch.title ?? current.title;
+        const angle = patch.angle ?? payload.angle;
+        // Edited text is checked again, so the flags shown next to a topic stay true.
+        const ruleViolations = topicViolations(title, angle, kit.rules);
+        const flags = payload.flags.filter((f) => f.code !== 'rule_violations');
+        if (ruleViolations.length > 0) {
+          flags.push({
+            code: 'rule_violations',
+            message: `Breaks ${ruleViolations.length} brand rule(s): ${[
+              ...new Set(ruleViolations.map((v) => v.message)),
+            ].join('; ')}`,
+          });
+        }
+        // A new audience keeps only the platforms it is on.
+        let platforms: Platform[] = payload.platforms;
+        const audience = kit.audiences.find((a) => a.id === (patch.audience ?? current.audience));
+        if (patch.audience && audience) {
+          platforms = platforms.filter((p) => audience.platforms.includes(p));
+          if (platforms.length === 0) platforms = [...audience.platforms];
+        }
+        return {
+          ...(patch.title !== undefined ? { title: patch.title } : {}),
+          ...(patch.format !== undefined ? { format: patch.format } : {}),
+          ...(patch.audience !== undefined ? { audience: patch.audience } : {}),
+          ...(patch.plannedFor !== undefined ? { plannedFor: patch.plannedFor } : {}),
+          payload: { ...current.payload, angle, platforms, flags, ruleViolations },
+        };
+      });
+    },
+    async runPlan(brandId, input) {
+      requireLoadedBrand(brandId);
+      const { run } = await runtime.plan({ ...input, trigger: 'api' });
+      return run;
+    },
+    listPlanRuns: (brandId, weekStart) => listPlanRuns(db, brandId, weekStart),
+    async createNote(brandId, input) {
+      requireLoadedBrand(brandId);
+      return createNote(db, brandId, input);
+    },
+    listNotes: (brandId) => listNotes(db, brandId),
+    async runSources(brandId) {
+      requireLoadedBrand(brandId);
+      return runtime.collect();
     },
   };
 }

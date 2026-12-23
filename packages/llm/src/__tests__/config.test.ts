@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ModelConfigError, NotImplementedError } from '../errors.js';
-import { createModels, parseModelsConfig } from '../config.js';
+import { createModels, createStepModels, parseModelsConfig } from '../config.js';
 import { recordingBudget, need, scriptedFetch } from './helpers.js';
 
 const base = {
@@ -52,6 +52,22 @@ describe('models config', () => {
       createModels(parseModelsConfig(base), { budget, env: { ANTHROPIC_API_KEY: 'a-key' } });
     expect(run).toThrow(ModelConfigError);
     expect(run).toThrow(/GEMINI_API_KEY is not set/);
+  });
+
+  it('builds step by step: a missing key fails only the steps that need it', () => {
+    const { budget } = recordingBudget();
+    const { models, problems } = createStepModels(parseModelsConfig(base), {
+      budget,
+      env: { ANTHROPIC_API_KEY: 'a-key' },
+    });
+    expect(models.plan).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5-6' });
+    expect(models.draft).toBeDefined();
+    expect(models.check).toBeUndefined();
+    expect(models.image).toBeUndefined();
+    expect(problems).toEqual({
+      check: ['environment variable GEMINI_API_KEY is not set'],
+      image: ['environment variable GEMINI_API_KEY is not set'],
+    });
   });
 
   it('refuses at startup a paid step whose model has no price, and accepts a config price', () => {

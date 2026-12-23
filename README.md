@@ -2,7 +2,7 @@
 
 A self-hosted system that plans, drafts and publishes a business's social media every week, from what is actually happening in that business and its market.
 
-> **Status: early development.** The project skeleton, the brand-kit format, the data model and the weekly budget are in place; the weekly loop is not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
+> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters and the weekly planner with topic approval are in place; drafting, checks and publishing are not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
 
 ## What it does
 
@@ -42,14 +42,16 @@ Small and mid-sized businesses and product teams that want a steady, useful soci
 | `packages/core` | Domain types, zod schemas, the brand-kit format and `checkRules`. No I/O, except the brand-kit loader exported from `@social-autopilot/core/node`. |
 | `packages/sources` | Source plugins (repository, RSS/Atom feeds, team notes) and `runSource`, the wrapper that applies the secret scanner, PII guard and length caps to every signal. See its [README](packages/sources/README.md). |
 | `packages/llm` | One interface for text (with tool calling), image, video and speech models; `fetch`-only adapters for Anthropic, Google Gemini and any OpenAI-compatible endpoint; the price table, the budget hook every paid call goes through, step routing from `models.example.yaml` and `dataBlock` for untrusted text. |
-| `apps/server` | Fastify HTTP API (`src/index.ts`), the pg-boss worker (`src/worker.ts`) and the Postgres migrations (`src/db/migrations`). |
-| `apps/web` | Vite + React + Tailwind web app (the calendar). |
+| `apps/server` | Fastify HTTP API (`src/index.ts`), the pg-boss worker (`src/worker.ts`), the weekly planner (`src/planner`, prompts in `prompts/`), source collection (`src/sources`) and the Postgres migrations (`src/db/migrations`). |
+| `apps/web` | Vite + React + Tailwind web app: the week's topics to approve, and the calendar. |
 | `brands/example` | A fictional brand kit (Acme Plumbing) to copy from. |
 
 ### Run everything in Docker
 
 ```sh
-cp .env.example .env   # then change the password
+cp .env.example .env   # then change the password and add your model API keys
+cp models.example.yaml models.yaml
+cp sources.example.yaml sources.yaml
 docker compose up --build
 ```
 
@@ -65,7 +67,7 @@ npm run db:migrate
 npm run dev        # API on :3000, worker, web on :5173
 ```
 
-The server and the worker read `.env` from the repository root; the web app proxies `/api` to the API.
+The server and the worker read `.env` from the repository root; the web app proxies `/api` to the API. In development, a missing `models.yaml`, `sources.yaml` or `BRAND_KIT_DIR` falls back to the committed examples (the fictional Acme Plumbing brand) with a warning; with `NODE_ENV=production` they do not.
 
 ### Scripts
 
@@ -89,13 +91,53 @@ CI runs install, typecheck, lint, test (with a Postgres 16 service, so the datab
 
 ### Budget
 
-Every AI and paid data call is logged in `cost_entries` with its provider, model, units and cost in US dollars. Before a call, a step reserves its estimate against the brand's weekly cap; the reservation is refused when spent plus reserved plus the estimate would pass the cap, or when a switch is off. Weeks start on Monday 00:00 UTC. `GET /budget?brandId=…` returns the cap, what was spent and reserved, what remains, and the switches.
+Every AI and paid data call is logged in `cost_entries` with its provider, model, units and cost in US dollars. Before a call, a step reserves its estimate against the brand's weekly cap; the reservation is refused when spent plus reserved plus the estimate would pass the cap, or when a switch is off. Weeks start on Monday 00:00 UTC. Source plugins do not estimate their cost up front: each source run reserves 0, so the switches and an already spent cap still stop it, and what the source reports spending is recorded after the run (the built-in sources are free and report request counts at 0). `GET /budget?brandId=…` returns the cap, what was spent and reserved, what remains, and the switches.
 
 | Variable | Default | What it does |
 |---|---|---|
 | `WEEKLY_BUDGET_USD` | `5` | Weekly cap per brand, in US dollars |
 | `AI_ENABLED` | `true` | `false` refuses every AI and paid data call; editing and publishing keep working |
 | `AI_DISABLED_STEPS` | (none) | Steps to refuse, comma-separated: `collect`, `plan`, `draft`, `check`, `render` |
+
+## The weekly loop so far
+
+1. **Collect.** The worker runs every source in `sources.yaml` for the brand on a schedule (daily at 06:00 by default), through `runSource` (secret scanner, PII guard, length caps), and stores each signal once by its external key. Team notes added with `POST /notes` wait in the database and become signals on the next run. Each run is recorded in `source_runs`; a source with a bad entry or a missing secret is recorded as failed and the others still run.
+2. **Plan.** On Thursday at 09:00 (`WEEKLY_PLAN_CRON`, in `PLAN_TIMEZONE`) the worker plans next week: the `plan` model reads the brand kit, the last four weeks of topics with the decisions and notes people gave, and the signals of the two weeks before, and proposes 5 to 9 topics through a `propose_topics` tool. Each topic names its format, audience, platforms, day, the signals it is based on and why it belongs in that week. The system prompt is a versioned file (`apps/server/prompts/plan.v1.md`); everything from outside the code sits in marked data blocks.
+3. **Review.** Cited ids the model was not given are dropped and the topic flagged; a topic citing no signal is kept only if marked evergreen; the brand rules run on the title and angle and violations are shown next to the topic. Topics are stored as `proposed`.
+4. **Approve.** On the Topics page a person approves, rejects (with a note the next plan reads) or edits each proposed topic. Only approved topics will be drafted.
+
+Every run is recorded in `plan_runs`. A budget refusal is recorded as `refused` with its reason and shown on the Topics page; a model error or unusable output is retried once, then recorded as `failed`. Running the planner again for a week that has proposed topics needs `force`, which replaces only the proposed ones.
+
+### HTTP API
+
+The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HOST`), and the names given in `decidedBy` and `createdBy` are recorded as sent. Do not expose it to a network. Brand-scoped routes default to the loaded brand; `?brandId=` picks another.
+
+| Route | What it does |
+|---|---|
+| `GET /brand` | The loaded brand and its audiences |
+| `GET /budget` | This week's cap, spent, reserved and remaining, and the switches |
+| `GET /topics?weekStart=YYYY-MM-DD` | The week's topics (next week by default), the signals they cite and the latest plan run |
+| `POST /topics/:id/decision` | `{ decision: approved \| rejected, decidedBy, note? }`; proposed topics only (409 otherwise) |
+| `PATCH /topics/:id` | Edit `title`, `angle`, `format`, `audience`, `plannedFor` while proposed; the rules are checked again |
+| `POST /plan/run` | `{ weekStart?, force? }`: plan now; returns the run (`succeeded`, `refused` or `failed`, with the reason) |
+| `GET /plan/runs?weekStart=` | The week's plan runs, newest first |
+| `POST /notes` / `GET /notes` | Add a team note `{ text, createdBy, observedAt?, kind?, url?, tags? }` / list the latest |
+| `POST /sources/run` | Collect every source now |
+
+### Configuration
+
+| Variable | Default | What it does |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Address the API listens on |
+| `NODE_ENV` | `development` | `production` turns off the fallbacks to the example configs |
+| `BRAND_KIT_DIR` | `brands/example` in development; required in production | The brand kit folder; its name is the brand's slug |
+| `BRAND_NAME` | the folder name | The brand's display name |
+| `MODELS_CONFIG` | `models.yaml` | Which model serves each step; see `models.example.yaml` |
+| `SOURCES_CONFIG` | `sources.yaml` | Which sources each brand reads and when; see `sources.example.yaml` |
+| `WEEKLY_PLAN_CRON` | `0 9 * * 4` | When the planner runs (it plans next week) |
+| `PLAN_TIMEZONE` | `UTC` | IANA time zone of both schedules; weeks still start Monday 00:00 UTC |
+
+Relative paths are read from the repository root. Model and source keys are named in the config files (`apiKeyEnv`, `secretsEnv`) and read from the environment, never from the files: `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` for the example models, `GITHUB_TOKEN` for the example repository source. A step or source whose key is missing fails on its own with a message that names the variable; the server still starts.
 
 ## Licence
 

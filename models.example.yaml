@@ -1,4 +1,11 @@
 # Which model serves each step. Copy to models.yaml and change freely.
+# The server and the worker read MODELS_CONFIG (default models.yaml, relative to the repository
+# root). In development, a missing models.yaml falls back to this file with a warning; in
+# production (NODE_ENV=production) it does not.
+#
+# A step whose key variable is not set, or whose model has no price, is unavailable: calling it
+# fails with a message naming the problem, and every other step keeps working. The planner uses
+# the `plan` step.
 #
 # API keys never go in this file: each step names the environment variable that holds its key
 # (apiKeyEnv), and the server reads it from the environment (.env). A config that contains an

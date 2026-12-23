@@ -1,0 +1,43 @@
+# Which sources each brand reads, and when. Copy to sources.yaml and change freely.
+#
+# Secrets never go in this file: each source names, under secretsEnv, the environment variable
+# that holds each secret its plugin declares (secret name: VARIABLE), and the server reads it
+# from the environment (.env). A config with a key, token, secret or password field is refused.
+#
+# Plugins: github, rss (see packages/sources/README.md). Team notes (POST /notes) are collected
+# on every run without being listed here. A source with a bad entry is recorded as failed at
+# each run; the others still run.
+
+schedule:
+  # When sources are collected (cron, in PLAN_TIMEZONE): daily at 06:00.
+  cron: '0 6 * * *'
+  # How far back each run reads. A signal is stored once, so overlapping runs are safe.
+  lookbackDays: 8
+
+brands:
+  # The brand slug: the name of the brand kit folder (BRAND_KIT_DIR).
+  example:
+    # The brand's own blog (fictional address).
+    - id: company-blog
+      plugin: rss
+      enabled: false # turn on once url points at your feed
+      config:
+        url: https://blog.acmeplumbing.example/feed.xml
+        label: Acme Plumbing blog
+        maxItems: 20
+
+    # Releases and merged pull requests of a public repository (fictional).
+    - id: booking-app
+      plugin: github
+      enabled: false # turn on once owner and repo point at your repository
+      config:
+        owner: example-org
+        repo: acme-booking
+        include: [releases, prs]
+        labels:
+          include: [feature, fix]
+          exclude: [internal]
+      secretsEnv:
+        # Optional for public repositories: a fine-grained token with read-only Contents and
+        # Pull requests.
+        token: GITHUB_TOKEN

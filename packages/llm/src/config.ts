@@ -133,28 +133,41 @@ export interface Models {
   voice?: SpeechModel;
 }
 
+/** What createStepModels built: the steps it could build, and why each other step could not. */
+export interface StepModels {
+  models: Partial<Models>;
+  /** Per configured step that could not be built, what is wrong (a missing key, no price…). */
+  problems: Partial<Record<ModelStep, string[]>>;
+}
+
 /**
- * Builds one model per configured step. Fails at once, before any call, when a key variable is
- * not set, a paid step's model has no price, or a step names a capability its provider lacks.
+ * Builds one model per configured step, step by step: a step whose key variable is not set,
+ * whose model has no price or whose provider lacks the capability is left out and its problem
+ * reported, and the other steps are still built. A server uses this so one missing key fails
+ * only the step that needs it.
  */
-export function createModels(config: ModelsConfig, deps: CreateModelsDeps): Models {
+export function createStepModels(config: ModelsConfig, deps: CreateModelsDeps): StepModels {
   const prices = mergePrices(config.prices as PriceTable | undefined);
-  const problems: string[] = [];
+  const problems: Partial<Record<ModelStep, string[]>> = {};
+  const problem = (step: ModelStep, message: string) => {
+    (problems[step] ??= []).push(message);
+  };
 
   const adapterOptions = (step: ModelStep, s: StepModelConfig): AdapterOptions | undefined => {
     let apiKey: string | undefined;
     if (s.apiKeyEnv !== undefined) {
       apiKey = deps.env[s.apiKeyEnv];
       if (!apiKey) {
-        problems.push(`${step}: environment variable ${s.apiKeyEnv} is not set`);
+        problem(step, `environment variable ${s.apiKeyEnv} is not set`);
         return undefined;
       }
     }
     const price: PriceEntry | undefined = prices[priceKey(s.provider, s.model)];
     const wantedKind = step === 'image' ? 'image' : 'tokens';
     if (step !== 'voice' && price?.kind !== wantedKind) {
-      problems.push(
-        `${step}: ${priceKey(s.provider, s.model)} has no ${wantedKind} price, so its cost ` +
+      problem(
+        step,
+        `${priceKey(s.provider, s.model)} has no ${wantedKind} price, so its cost ` +
           'would be unknown; add it under prices (0 for a local model)',
       );
       return undefined;
@@ -189,33 +202,48 @@ export function createModels(config: ModelsConfig, deps: CreateModelsDeps): Mode
     }
   };
 
+  const models: Partial<Models> = {};
   const plan = text('plan');
+  if (plan) models.plan = plan;
   const draft = text('draft');
+  if (draft) models.draft = draft;
   const check = text('check');
+  if (check) models.check = check;
 
-  let image: ImageModel | undefined;
   if (config.steps.image) {
     const s = config.steps.image;
     if (s.provider !== 'google') {
-      problems.push(`image: only the google provider has an image adapter, got ${s.provider}`);
+      problem('image', `only the google provider has an image adapter, got ${s.provider}`);
     } else {
       const options = adapterOptions('image', s);
-      if (options) image = createGoogleImageModel(options);
+      if (options) models.image = createGoogleImageModel(options);
     }
   }
 
-  let voice: SpeechModel | undefined;
   if (config.steps.voice) {
     const s = config.steps.voice;
-    voice = {
+    models.voice = {
       provider: s.provider,
       model: s.model,
       generate: () => Promise.reject(new NotImplementedError(`Speech (${s.provider}/${s.model})`)),
     };
   }
 
-  if (problems.length > 0 || !plan || !draft || !check) {
-    throw new ModelConfigError(`Cannot create models:\n  ${problems.join('\n  ')}`);
+  return { models, problems };
+}
+
+/**
+ * Builds one model per configured step. Fails at once, before any call, when a key variable is
+ * not set, a paid step's model has no price, or a step names a capability its provider lacks.
+ */
+export function createModels(config: ModelsConfig, deps: CreateModelsDeps): Models {
+  const { models, problems } = createStepModels(config, deps);
+  const lines = Object.entries(problems).flatMap(([step, list]) =>
+    (list ?? []).map((message) => `${step}: ${message}`),
+  );
+  const { plan, draft, check } = models;
+  if (lines.length > 0 || !plan || !draft || !check) {
+    throw new ModelConfigError(`Cannot create models:\n  ${lines.join('\n  ')}`);
   }
-  return { plan, draft, check, ...(image ? { image } : {}), ...(voice ? { voice } : {}) };
+  return { ...models, plan, draft, check };
 }

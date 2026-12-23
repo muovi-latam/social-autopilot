@@ -1,20 +1,85 @@
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
-import type { BudgetStatus, PostListResponse, PostSummary } from '@social-autopilot/core';
+import { z, ZodError } from 'zod';
+import type {
+  BrandInfo,
+  BudgetStatus,
+  NewNoteInput,
+  PlanRun,
+  PostListResponse,
+  PostSummary,
+  TeamNoteRecord,
+  Topic,
+  TopicDecisionBody,
+  TopicsResponse,
+  UpdateTopicInput,
+} from '@social-autopilot/core';
+import { runPlanBodySchema, weekStartSchema } from '@social-autopilot/core';
+import type { SourceRunSummary } from './sources/collect.js';
+import { StoreError } from './store/errors.js';
 
-/** What the HTTP layer needs from storage; the database implements it in repository.ts. */
+/**
+ * What the HTTP layer needs; repository.ts implements it on the database and the runtime.
+ *
+ * TODO(auth): there is no authentication yet. The server binds to 127.0.0.1 by default
+ * (HOST), and `decidedBy`/`createdBy` are taken from the request body as given. Do not expose
+ * this API to a network until an auth layer exists.
+ */
 export interface AppDeps {
   ping(): Promise<void>;
   listPosts(): Promise<PostSummary[]>;
   /** This week's budget for a brand, or null when the brand does not exist. */
   getBudget(brandId: string): Promise<BudgetStatus | null>;
+  /** The brand this deployment runs for; brand-scoped routes default to it. */
+  brand?: BrandInfo;
+  nextWeekStart(): string;
+  listTopics(brandId: string, weekStart: string): Promise<TopicsResponse>;
+  decideTopic(topicId: string, body: TopicDecisionBody): Promise<Topic>;
+  updateTopic(topicId: string, body: UpdateTopicInput): Promise<Topic>;
+  runPlan(brandId: string, input: { weekStart: string; force: boolean }): Promise<PlanRun>;
+  listPlanRuns(brandId: string, weekStart: string): Promise<PlanRun[]>;
+  createNote(brandId: string, input: NewNoteInput): Promise<TeamNoteRecord>;
+  listNotes(brandId: string): Promise<TeamNoteRecord[]>;
+  runSources(brandId: string): Promise<SourceRunSummary[]>;
 }
 
-const budgetQuerySchema = z.object({ brandId: z.string().uuid() });
+const STATUS: Record<StoreError['code'], number> = {
+  not_found: 404,
+  invalid: 400,
+  conflict: 409,
+  not_approved: 409,
+};
+
+const brandQuerySchema = z.object({ brandId: z.string().uuid().optional() });
+const weekQuerySchema = brandQuerySchema.extend({ weekStart: weekStartSchema.optional() });
+const idParamsSchema = z.object({ id: z.string().uuid() });
 
 export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): FastifyInstance {
   const app = Fastify({ logger: options.logger ?? false });
+
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof StoreError) {
+      return reply.code(STATUS[error.code]).send({ error: error.message, code: error.code });
+    }
+    if (error instanceof ZodError) {
+      const problems = error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
+      return reply.code(400).send({ error: problems.join('; '), code: 'invalid' });
+    }
+    const status = (error as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500) {
+      return reply.code(status).send({ error: (error as Error).message });
+    }
+    app.log.error(error);
+    return reply.code(500).send({ error: 'internal error' });
+  });
+
+  /** The brand a request is about: `?brandId=`, or the deployment's brand. */
+  const brandIdOf = (query: unknown): string => {
+    const { brandId } = brandQuerySchema.parse(query ?? {});
+    const id = brandId ?? deps.brand?.id;
+    if (!id) throw new StoreError('invalid', 'brandId (uuid) is required');
+    return id;
+  };
 
   app.get('/health', async (_request, reply) => {
     try {
@@ -26,15 +91,76 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
     }
   });
 
+  app.get('/brand', async (_request, reply) => {
+    if (!deps.brand) return reply.code(404).send({ error: 'no brand loaded' });
+    return deps.brand;
+  });
+
   app.get('/posts', async (): Promise<PostListResponse> => ({ posts: await deps.listPosts() }));
 
   app.get('/budget', async (request, reply) => {
-    const query = budgetQuerySchema.safeParse(request.query);
-    if (!query.success) return reply.code(400).send({ error: 'brandId (uuid) is required' });
-    const budget = await deps.getBudget(query.data.brandId);
+    const query = brandQuerySchema.safeParse(request.query ?? {});
+    const brandId = query.success ? (query.data.brandId ?? deps.brand?.id) : undefined;
+    if (!brandId) return reply.code(400).send({ error: 'brandId (uuid) is required' });
+    const budget = await deps.getBudget(brandId);
     if (!budget) return reply.code(404).send({ error: 'brand not found' });
     return budget;
   });
+
+  // --- Topics (issue #7) ------------------------------------------------------
+
+  app.get('/topics', async (request) => {
+    const query = weekQuerySchema.parse(request.query ?? {});
+    return deps.listTopics(brandIdOf(request.query), query.weekStart ?? deps.nextWeekStart());
+  });
+
+  app.post('/topics/:id/decision', async (request) => {
+    const { id } = idParamsSchema.parse(request.params);
+    return deps.decideTopic(id, (request.body ?? {}) as TopicDecisionBody);
+  });
+
+  app.patch('/topics/:id', async (request) => {
+    const { id } = idParamsSchema.parse(request.params);
+    return deps.updateTopic(id, (request.body ?? {}) as UpdateTopicInput);
+  });
+
+  // --- Planner -----------------------------------------------------------------
+
+  /**
+   * Runs the planner now. 200 with the run, whatever its outcome: `refused` (budget) and
+   * `failed` carry their reason. 409 when the week has proposed topics and `force` is not set.
+   */
+  app.post('/plan/run', async (request) => {
+    const body = runPlanBodySchema.parse(request.body ?? {});
+    const run = await deps.runPlan(brandIdOf(request.query), {
+      weekStart: body.weekStart ?? deps.nextWeekStart(),
+      force: body.force,
+    });
+    return { run };
+  });
+
+  app.get('/plan/runs', async (request) => {
+    const query = weekQuerySchema.parse(request.query ?? {});
+    const runs = await deps.listPlanRuns(
+      brandIdOf(request.query),
+      query.weekStart ?? deps.nextWeekStart(),
+    );
+    return { runs };
+  });
+
+  // --- Team notes and sources ----------------------------------------------------
+
+  app.post('/notes', async (request, reply) => {
+    const note = await deps.createNote(brandIdOf(request.query), request.body as NewNoteInput);
+    return reply.code(201).send(note);
+  });
+
+  app.get('/notes', async (request) => ({ notes: await deps.listNotes(brandIdOf(request.query)) }));
+
+  /** Collects every source now (the worker also does it on its schedule). */
+  app.post('/sources/run', async (request) => ({
+    runs: await deps.runSources(brandIdOf(request.query)),
+  }));
 
   return app;
 }

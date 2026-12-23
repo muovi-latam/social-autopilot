@@ -1,0 +1,62 @@
+import type { Budget, ModelStep, Models, TextModel } from '@social-autopilot/llm';
+import { createStepModels, ModelConfigError } from '@social-autopilot/llm';
+import { loadModelsConfig } from '@social-autopilot/llm/node';
+import type { Config } from '../config.js';
+import { resolveWithExample } from '../config.js';
+
+/**
+ * The models each step uses, or why a step has none. A missing key, an unpriced model or an
+ * unreadable config fails the steps it concerns, never the whole server: `textModel` throws a
+ * ModelConfigError naming the problem when the step is called.
+ */
+export interface StepModelSet {
+  models: Partial<Models>;
+  problems: Partial<Record<ModelStep, string[]>>;
+  /** Where the config came from, for the startup log. */
+  source: string | null;
+}
+
+const ALL_STEPS: ModelStep[] = ['plan', 'draft', 'check', 'image', 'voice'];
+
+export async function loadStepModels(
+  config: Pick<Config, 'MODELS_CONFIG' | 'NODE_ENV'>,
+  deps: { budget: Budget; env: Record<string, string | undefined>; warn: (m: string) => void },
+): Promise<StepModelSet> {
+  const file = resolveWithExample(
+    config,
+    config.MODELS_CONFIG,
+    'models.example.yaml',
+    'MODELS_CONFIG',
+  );
+  const everyStep = (message: string): StepModelSet => ({
+    models: {},
+    problems: Object.fromEntries(ALL_STEPS.map((step) => [step, [message]])),
+    source: file?.path ?? null,
+  });
+  if (!file) {
+    const message = `models config ${config.MODELS_CONFIG} not found (copy models.example.yaml)`;
+    deps.warn(message);
+    return everyStep(message);
+  }
+  if (file.warning) deps.warn(file.warning);
+  try {
+    const parsed = await loadModelsConfig(file.path);
+    const built = createStepModels(parsed, { budget: deps.budget, env: deps.env });
+    for (const [step, list] of Object.entries(built.problems)) {
+      for (const message of list ?? []) deps.warn(`models: step ${step} unavailable: ${message}`);
+    }
+    return { ...built, source: file.path };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    deps.warn(message);
+    return everyStep(message);
+  }
+}
+
+/** The text model for a step, or a ModelConfigError that says why it is not available. */
+export function textModel(set: StepModelSet, step: 'plan' | 'draft' | 'check'): TextModel {
+  const model = set.models[step];
+  if (model) return model;
+  const why = set.problems[step]?.join('; ') ?? 'not configured';
+  throw new ModelConfigError(`The ${step} step has no model: ${why}`);
+}

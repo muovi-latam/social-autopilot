@@ -15,5 +15,5 @@ if (!process.env.TEST_DATABASE_URL) {
 export default defineConfig({
   resolve: { conditions },
   ssr: { resolve: { conditions, externalConditions: conditions } },
-  test: { include: ['src/**/*.test.ts'] },
+  test: { include: ['src/**/*.test.ts'], globalSetup: ['src/__tests__/globalSetup.ts'] },
 });

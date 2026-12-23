@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
 import { costStepSchema } from '@social-autopilot/core';
 import type { CostStep } from '@social-autopilot/core';
@@ -22,11 +24,43 @@ const stepList = z
   .pipe(z.array(costStepSchema))
   .transform((steps) => [...new Set(steps)]);
 
+/** An IANA time zone name such as `America/Argentina/Buenos_Aires`, or `UTC`. */
+const timeZone = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((value) => {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: value });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'not a known IANA time zone');
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   PORT: z.coerce.number().int().positive().default(3000),
-  HOST: z.string().default('0.0.0.0'),
-  WEEKLY_PLAN_CRON: z.string().default('0 9 * * 1'),
+  /**
+   * The API has no authentication yet (TODO(auth)): it listens on localhost only unless HOST
+   * says otherwise. Docker sets HOST=0.0.0.0 inside the container and publishes the port on
+   * 127.0.0.1 of the host.
+   */
+  HOST: z.string().default('127.0.0.1'),
+  /** `production` turns off the development fallbacks to the example config files. */
+  NODE_ENV: z.string().default('development'),
+  /** When the weekly planner runs (cron, in PLAN_TIMEZONE); it plans next week. Thursday 09:00. */
+  WEEKLY_PLAN_CRON: z.string().default('0 9 * * 4'),
+  /** Time zone of WEEKLY_PLAN_CRON and of the sources schedule. Weeks still start Monday 00:00 UTC. */
+  PLAN_TIMEZONE: timeZone.default('UTC'),
+  /** Which model serves each step (see models.example.yaml). Relative to the repository root. */
+  MODELS_CONFIG: z.string().trim().min(1).default('models.yaml'),
+  /** The brand kit folder (voice.md, rules.yaml, audiences.yaml, templates/). */
+  BRAND_KIT_DIR: z.string().trim().min(1).optional(),
+  /** Display name of the brand; defaults to the brand kit folder name. */
+  BRAND_NAME: z.string().trim().min(1).optional(),
+  /** Source plugins per brand and their schedule (see sources.example.yaml). */
+  SOURCES_CONFIG: z.string().trim().min(1).default('sources.yaml'),
   /** Weekly cap, in US dollars, on AI and paid data calls, per brand. */
   WEEKLY_BUDGET_USD: z.coerce.number().nonnegative().default(5),
   /** Kill switch: `false` refuses every AI and paid data call. Editing and publishing keep working. */
@@ -50,6 +84,44 @@ export function budgetPolicyFrom(config: Config): BudgetPolicy {
     aiEnabled: config.AI_ENABLED,
     disabledSteps: config.AI_DISABLED_STEPS,
   };
+}
+
+/** The repository root (in Docker, /app): src/ and dist/ sit at the same depth. */
+export const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
+
+export const isDevelopment = (config: Pick<Config, 'NODE_ENV'>) => config.NODE_ENV !== 'production';
+
+/** Resolves a configured path: absolute as is, relative from the repository root. */
+export const resolveConfigPath = (path: string) =>
+  isAbsolute(path) ? path : resolve(REPO_ROOT, path);
+
+export interface ResolvedFile {
+  path: string;
+  /** Set when the configured file was missing and the example was used instead. */
+  warning?: string;
+}
+
+/**
+ * Resolves a config file that has a committed example. In development a missing file falls back
+ * to the example, with a warning; in production it does not (null), so a deployment never runs
+ * on example settings by accident.
+ */
+export function resolveWithExample(
+  config: Pick<Config, 'NODE_ENV'>,
+  configured: string,
+  example: string,
+  variable: string,
+): ResolvedFile | null {
+  const path = resolveConfigPath(configured);
+  if (existsSync(path)) return { path };
+  const examplePath = resolveConfigPath(example);
+  if (isDevelopment(config) && existsSync(examplePath)) {
+    return {
+      path: examplePath,
+      warning: `${variable}: ${path} not found; using ${example} (development only)`,
+    };
+  }
+  return null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

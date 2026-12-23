@@ -9,6 +9,7 @@ import type { Database } from '../../db/types.js';
 /**
  * Database tests run against a real Postgres named by TEST_DATABASE_URL. Each test file gets
  * its own schema with every migration applied, and the tables are emptied before each test.
+ * The schemas are dropped once all files have finished (see globalSetup.ts).
  * Without TEST_DATABASE_URL the tests are skipped, with a warning.
  */
 const url = process.env.TEST_DATABASE_URL;
@@ -21,6 +22,9 @@ export const describeWithDb = (name: string, fn: () => void) =>
   url ? describe(name, fn) : describe.skip(`${name} (skipped: TEST_DATABASE_URL is not set)`, fn);
 
 const TABLES = [
+  'team_notes',
+  'source_runs',
+  'plan_runs',
   'budget_reservations',
   'cost_entries',
   'approvals',
@@ -51,9 +55,10 @@ export function useTestDatabase(): () => Kysely<Database> {
     if (db) await sql`truncate ${sql.join(TABLES.map((t) => sql.id(t)))} cascade`.execute(db);
   });
 
+  // The schema itself is dropped by globalSetup.ts after every file has finished: dropping it
+  // here races with other files' migrations (see that file).
   afterAll(async () => {
     if (!db) return;
-    await sql`drop schema ${sql.id(schema)} cascade`.execute(db);
     await db.destroy();
   });
 

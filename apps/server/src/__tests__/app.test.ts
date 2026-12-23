@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { BudgetStatus, PostSummary } from '@social-autopilot/core';
+import type { BudgetStatus, PlanRun, PostSummary, Topic } from '@social-autopilot/core';
 import { budgetStatusSchema, postListResponseSchema } from '@social-autopilot/core';
 import type { AppDeps } from '../app.js';
 import { buildApp } from '../app.js';
+import { StoreError } from '../store/errors.js';
 
 const post: PostSummary = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -28,12 +29,43 @@ const budget: BudgetStatus = {
   remainingUsd: 3.25,
 };
 
+const unused = () => Promise.reject(new Error('not used in this test'));
+
 const deps = (overrides: Partial<AppDeps> = {}): AppDeps => ({
   ping: async () => undefined,
   listPosts: async () => [post],
   getBudget: async (brandId) => (brandId === post.brandId ? budget : null),
+  nextWeekStart: () => '2026-01-12',
+  listTopics: unused,
+  decideTopic: unused,
+  updateTopic: unused,
+  runPlan: unused,
+  listPlanRuns: unused,
+  createNote: unused,
+  listNotes: unused,
+  runSources: unused,
   ...overrides,
 });
+
+const topicId = '00000000-0000-4000-8000-000000000003';
+
+const refusedRun: PlanRun = {
+  id: '00000000-0000-4000-8000-000000000004',
+  brandId: post.brandId,
+  weekStart: '2026-01-12',
+  status: 'refused',
+  trigger: 'api',
+  force: false,
+  promptVersion: 'plan.v1',
+  model: 'anthropic/claude-sonnet-5-6',
+  reason: 'over_budget: weekly cap reached',
+  attempts: [{ at: '2026-01-08T09:00:00.000Z', error: 'BudgetRefusedError: weekly cap reached' }],
+  topicsCreated: 0,
+  topicsReplaced: 0,
+  rejectedTopics: [],
+  startedAt: '2026-01-08T09:00:00.000Z',
+  finishedAt: '2026-01-08T09:00:01.000Z',
+};
 
 describe('HTTP API', () => {
   it('GET /health reports ok when the database answers', async () => {
@@ -72,5 +104,118 @@ describe('HTTP API', () => {
       url: '/budget?brandId=00000000-0000-4000-8000-000000000009',
     });
     expect(unknown.statusCode).toBe(404);
+  });
+
+  it('GET /budget defaults to the loaded brand', async () => {
+    const app = buildApp(
+      deps({
+        brand: { id: post.brandId, slug: 'example', name: 'Acme Plumbing', audiences: [] },
+      }),
+    );
+    const response = await app.inject({ method: 'GET', url: '/budget' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(budget);
+  });
+});
+
+describe('topics and planner API', () => {
+  const brand = { id: post.brandId, slug: 'example', name: 'Acme Plumbing', audiences: [] };
+
+  it('GET /topics defaults to next week and the loaded brand', async () => {
+    let asked: string[] = [];
+    const app = buildApp(
+      deps({
+        brand,
+        listTopics: async (brandId, weekStart) => {
+          asked = [brandId, weekStart];
+          return { weekStart, topics: [], signals: [], latestRun: null };
+        },
+      }),
+    );
+    const response = await app.inject({ method: 'GET', url: '/topics' });
+    expect(response.statusCode).toBe(200);
+    expect(asked).toEqual([post.brandId, '2026-01-12']);
+    const bad = await app.inject({ method: 'GET', url: '/topics?weekStart=2026-01-13' });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('maps a decision on a decided topic to 409 and a missing one to 404', async () => {
+    const app = buildApp(
+      deps({
+        decideTopic: async (id) => {
+          throw id === topicId
+            ? new StoreError('conflict', `topic ${id} was already decided (approved)`)
+            : new StoreError('not_found', `topic ${id} not found`);
+        },
+      }),
+    );
+    const body = { decision: 'rejected', decidedBy: 'ana@example.com' };
+    const decided = await app.inject({
+      method: 'POST',
+      url: `/topics/${topicId}/decision`,
+      payload: body,
+    });
+    expect(decided.statusCode).toBe(409);
+    expect(decided.json()).toMatchObject({ code: 'conflict' });
+    const missing = await app.inject({
+      method: 'POST',
+      url: '/topics/00000000-0000-4000-8000-00000000000f/decision',
+      payload: body,
+    });
+    expect(missing.statusCode).toBe(404);
+    const notAnId = await app.inject({
+      method: 'POST',
+      url: '/topics/nope/decision',
+      payload: body,
+    });
+    expect(notAnId.statusCode).toBe(400);
+  });
+
+  it('POST /plan/run surfaces a budget refusal with its reason', async () => {
+    let input: unknown;
+    const app = buildApp(
+      deps({
+        brand,
+        runPlan: async (_brandId, args) => {
+          input = args;
+          return refusedRun;
+        },
+      }),
+    );
+    const response = await app.inject({ method: 'POST', url: '/plan/run', payload: {} });
+    expect(response.statusCode).toBe(200);
+    expect(input).toEqual({ weekStart: '2026-01-12', force: false });
+    expect(response.json().run).toMatchObject({
+      status: 'refused',
+      reason: 'over_budget: weekly cap reached',
+    });
+    const conflict = buildApp(
+      deps({
+        brand,
+        runPlan: async () => {
+          throw new StoreError('conflict', 'week 2026-01-12 already has proposed topics');
+        },
+      }),
+    );
+    const again = await conflict.inject({ method: 'POST', url: '/plan/run', payload: {} });
+    expect(again.statusCode).toBe(409);
+    const unknownField = await app.inject({
+      method: 'POST',
+      url: '/plan/run',
+      payload: { weekStart: '2026-01-12', force: true, extra: 1 },
+    });
+    expect(unknownField.statusCode).toBe(400);
+  });
+
+  it('PATCH /topics/:id passes the edit through', async () => {
+    const updated = { id: topicId, title: 'New title' } as Topic;
+    const app = buildApp(deps({ updateTopic: async () => updated }));
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/topics/${topicId}`,
+      payload: { title: 'New title' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(updated);
   });
 });

@@ -58,3 +58,42 @@ export async function listSignals(
     .execute();
   return rows.map(toSignal);
 }
+
+/**
+ * A brand's signals observed in [start, end), newest first, at most `limit`. The planner reads
+ * a window like this one, wider than a calendar week.
+ */
+export async function listSignalsObserved(
+  db: Kysely<Database>,
+  brandId: string,
+  range: { start: Date; end: Date; limit: number },
+): Promise<Signal[]> {
+  const rows = await db
+    .selectFrom('signals')
+    .selectAll()
+    .where('brand_id', '=', brandId)
+    .where('observed_at', '>=', range.start)
+    .where('observed_at', '<', range.end)
+    .orderBy('observed_at', 'desc')
+    .orderBy('id')
+    .limit(range.limit)
+    .execute();
+  return rows.map(toSignal);
+}
+
+/** The brand's signals with these ids (unknown ids and other brands' signals are left out). */
+export async function getSignals(
+  db: Kysely<Database>,
+  brandId: string,
+  ids: readonly string[],
+): Promise<Signal[]> {
+  if (ids.length === 0) return [];
+  const rows = await db
+    .selectFrom('signals')
+    .selectAll()
+    .where('brand_id', '=', brandId)
+    .where('id', 'in', [...new Set(ids)])
+    .orderBy('observed_at', 'desc')
+    .execute();
+  return rows.map(toSignal);
+}

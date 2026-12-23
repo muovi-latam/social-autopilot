@@ -1,6 +1,7 @@
 import type { ColumnType, Generated } from 'kysely';
 import type {
   ApprovalDecision,
+  PlanRunStatus,
   Platform,
   PostFormat,
   PostStatus,
@@ -120,6 +121,54 @@ export interface BudgetReservationsTable {
   created_at: CreatedAt;
 }
 
+export interface PlanRunsTable {
+  id: Generated<string>;
+  brand_id: string;
+  week_start: DateOnly;
+  status: Generated<PlanRunStatus>;
+  trigger: 'schedule' | 'api';
+  force: Generated<boolean>;
+  prompt_version: string;
+  model: string | null;
+  reason: string | null;
+  attempts: ColumnType<unknown, string | undefined, string>;
+  topics_created: Generated<number>;
+  topics_replaced: Generated<number>;
+  rejected_topics: ColumnType<unknown, string | undefined, string>;
+  started_at: CreatedAt;
+  finished_at: Timestamp | null;
+}
+
+export interface SourceRunsTable {
+  id: Generated<string>;
+  brand_id: string;
+  source_id: string;
+  plugin: string;
+  status: 'succeeded' | 'failed' | 'refused';
+  window_start: Timestamp;
+  window_end: Timestamp;
+  signals_created: Generated<number>;
+  signals_existing: Generated<number>;
+  warnings: ColumnType<unknown, string | undefined, string>;
+  error: string | null;
+  started_at: Timestamp;
+  finished_at: CreatedAt;
+}
+
+export interface TeamNotesTable {
+  id: Generated<string>;
+  brand_id: string;
+  text: string;
+  observed_at: Timestamp;
+  kind: Generated<'event' | 'aggregate' | 'content'>;
+  url: string | null;
+  tags: ColumnType<unknown, string | undefined, string>;
+  created_by: string;
+  signal_id: string | null;
+  collected_at: Timestamp | null;
+  created_at: CreatedAt;
+}
+
 export interface Database {
   brands: BrandsTable;
   signals: SignalsTable;
@@ -130,4 +179,7 @@ export interface Database {
   approvals: ApprovalsTable;
   cost_entries: CostEntriesTable;
   budget_reservations: BudgetReservationsTable;
+  plan_runs: PlanRunsTable;
+  source_runs: SourceRunsTable;
+  team_notes: TeamNotesTable;
 }

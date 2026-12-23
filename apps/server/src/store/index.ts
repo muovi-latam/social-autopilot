@@ -4,3 +4,6 @@ export * from './errors.js';
 export * from './posts.js';
 export * from './signals.js';
 export * from './topics.js';
+export * from './notes.js';
+export * from './planRuns.js';
+export * from './sourceRuns.js';
