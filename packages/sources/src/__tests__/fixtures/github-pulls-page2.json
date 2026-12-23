@@ -1,0 +1,24 @@
+[
+  {
+    "number": 54,
+    "title": "Export orders to CSV",
+    "html_url": "https://github.com/example-org/acme-shop/pull/54",
+    "updated_at": "2026-12-14T09:30:00Z",
+    "merged_at": "2026-12-14T09:00:00Z",
+    "body": "Adds an export button.",
+    "labels": [{ "name": "feature" }, { "name": "docs" }],
+    "base": { "ref": "main" },
+    "user": { "login": "fictional-dev-2" }
+  },
+  {
+    "number": 53,
+    "title": "Older change",
+    "html_url": "https://github.com/example-org/acme-shop/pull/53",
+    "updated_at": "2026-12-12T09:30:00Z",
+    "merged_at": "2026-12-10T09:00:00Z",
+    "body": "",
+    "labels": [],
+    "base": { "ref": "main" },
+    "user": { "login": "fictional-dev-2" }
+  }
+]

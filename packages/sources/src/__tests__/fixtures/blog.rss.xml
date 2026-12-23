@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Acme Shop blog</title>
+    <link>https://blog.example.com/</link>
+    <description>News from a fictional shop</description>
+    <item>
+      <title>Recurring orders are here</title>
+      <link>https://blog.example.com/recurring-orders</link>
+      <guid isPermaLink="false">post-301</guid>
+      <pubDate>Fri, 18 Dec 2026 14:00:00 GMT</pubDate>
+      <category>Product</category>
+      <description><![CDATA[<p>Team accounts can now set up <strong>recurring orders</strong> &amp; skip a week.</p><script>alert(1)</script>]]></description>
+    </item>
+    <item>
+      <title>Our holiday opening hours</title>
+      <link>https://blog.example.com/holiday-hours</link>
+      <guid>https://blog.example.com/holiday-hours</guid>
+      <pubDate>Tue, 15 Dec 2026 09:00:00 +0000</pubDate>
+      <description>We close on the 25th. Questions? Write to help@example.com or call +1 555 010 0199.</description>
+    </item>
+    <item>
+      <title>Packaging update</title>
+      <link>https://blog.example.com/packaging</link>
+      <guid>post-299</guid>
+      <pubDate>Mon, 30 Nov 2026 09:00:00 GMT</pubDate>
+      <description>Older than the window.</description>
+    </item>
+    <item>
+      <title>A post without a date</title>
+      <link>https://blog.example.com/undated</link>
+      <description>Skipped.</description>
+    </item>
+  </channel>
+</rss>

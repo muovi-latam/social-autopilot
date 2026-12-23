@@ -3,6 +3,7 @@ FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
+COPY packages/sources/package.json packages/sources/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 RUN npm ci
@@ -15,6 +16,7 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
+COPY packages/sources/package.json packages/sources/
 COPY apps/server/package.json apps/server/
 RUN npm ci --omit=dev --workspace apps/server --include-workspace-root=false
 COPY --from=build /app/packages/core/dist packages/core/dist

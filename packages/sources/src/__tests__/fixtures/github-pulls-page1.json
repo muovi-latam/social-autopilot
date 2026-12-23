@@ -1,0 +1,57 @@
+[
+  {
+    "number": 59,
+    "title": "Add bulk discounts to the order form",
+    "html_url": "https://github.com/example-org/acme-shop/pull/59",
+    "updated_at": "2026-12-21T10:05:00Z",
+    "merged_at": "2026-12-21T10:00:00Z",
+    "body": "Ships after the window closes.",
+    "labels": [{ "name": "feature" }],
+    "base": { "ref": "main" },
+    "user": { "login": "fictional-dev-1" }
+  },
+  {
+    "number": 58,
+    "title": "Recurring orders for team accounts",
+    "html_url": "https://github.com/example-org/acme-shop/pull/58",
+    "updated_at": "2026-12-19T15:30:00Z",
+    "merged_at": "2026-12-19T15:20:00Z",
+    "body": "<!-- template: describe the change -->\nCloses the most requested item on the board.",
+    "labels": [{ "name": "feature" }],
+    "base": { "ref": "main" },
+    "user": { "login": "fictional-dev-2" }
+  },
+  {
+    "number": 57,
+    "title": "Experiment: new checkout colours",
+    "html_url": "https://github.com/example-org/acme-shop/pull/57",
+    "updated_at": "2026-12-18T09:00:00Z",
+    "merged_at": null,
+    "body": null,
+    "labels": [{ "name": "feature" }],
+    "base": { "ref": "main" },
+    "user": { "login": "fictional-dev-1" }
+  },
+  {
+    "number": 56,
+    "title": "Bump the linter",
+    "html_url": "https://github.com/example-org/acme-shop/pull/56",
+    "updated_at": "2026-12-17T12:00:00Z",
+    "merged_at": "2026-12-17T11:59:00Z",
+    "body": "",
+    "labels": [{ "name": "chore" }, { "name": "internal" }],
+    "base": { "ref": "main" },
+    "user": { "login": "fictional-bot" }
+  },
+  {
+    "number": 55,
+    "title": "Fix the timezone in the weekly report",
+    "html_url": "https://github.com/example-org/acme-shop/pull/55",
+    "updated_at": "2026-12-15T08:10:00Z",
+    "merged_at": "2026-12-15T08:00:00Z",
+    "body": "Reported by a customer.",
+    "labels": [{ "name": "Fix" }],
+    "base": { "ref": "main" },
+    "user": { "login": "fictional-dev-3" }
+  }
+]
