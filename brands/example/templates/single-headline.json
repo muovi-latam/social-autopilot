@@ -1,0 +1,18 @@
+{
+  "id": "single-headline",
+  "name": "Single image with a big headline",
+  "format": "image",
+  "sizes": {
+    "instagram": { "width": 1080, "height": 1350 },
+    "facebook": { "width": 1080, "height": 1350 },
+    "linkedin": { "width": 1200, "height": 1200 },
+    "x": { "width": 1600, "height": 900 }
+  },
+  "text_slots": [
+    { "id": "headline", "max_chars": 48, "required": true },
+    { "id": "subhead", "max_chars": 90, "required": false }
+  ],
+  "colors": { "background": "#0B3D5C", "text": "#FFFFFF", "accent": "#F2B134" },
+  "font": { "family": "Inter", "headline_weight": 800, "body_weight": 500 },
+  "logo": { "position": "bottom-right", "max_width_pct": 18 }
+}

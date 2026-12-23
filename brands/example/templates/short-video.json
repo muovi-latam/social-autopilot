@@ -1,0 +1,18 @@
+{
+  "id": "short-video",
+  "name": "Vertical short video with captions",
+  "format": "video",
+  "sizes": {
+    "instagram": { "width": 1080, "height": 1920 },
+    "youtube": { "width": 1080, "height": 1920 },
+    "tiktok": { "width": 1080, "height": 1920 }
+  },
+  "text_slots": [
+    { "id": "hook", "max_chars": 40, "required": true },
+    { "id": "caption_line", "max_chars": 60, "required": true }
+  ],
+  "colors": { "background": "#0B3D5C", "text": "#FFFFFF", "accent": "#F2B134" },
+  "font": { "family": "Inter", "headline_weight": 800, "body_weight": 600 },
+  "logo": { "position": "bottom-center", "max_width_pct": 20 },
+  "max_duration_seconds": 30
+}

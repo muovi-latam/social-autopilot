@@ -1,0 +1,44 @@
+# Machine-checked rules for the example brand.
+# Schema: packages/core/src/brandKit/schemas.ts (brandRulesSchema).
+
+# Whole words or phrases, case-insensitive.
+banned_words:
+  - cheapest
+  - nightmare
+  - disaster
+
+# Regular expressions (JavaScript syntax). Allowed flags: i, m, s, u.
+banned_claims:
+  - id: absolute-guarantee
+    pattern: '\b(100%|fully|always)\s+guaranteed\b'
+    message: No absolute guarantees.
+  - id: response-time-promise
+    pattern: '\b(within|in under)\s+\d+\s*(minutes|mins|hours)\b'
+    message: Do not promise response times.
+
+# Text that must appear in the post when the condition applies.
+required_disclosures:
+  - when: ai_image
+    text: Image generated with AI
+  - when: sponsored
+    text: '#ad'
+
+# phone: allow | forbid. email and url: allow | forbid | allowlist.
+contact_data:
+  phone: forbid
+  email: forbid
+  url: allowlist
+  allowed_domains:
+    - acmeplumbing.example
+
+# Topics the planner never proposes; keywords let the check catch them in drafts.
+off_limits_topics:
+  - topic: politics
+    keywords: [election, senator, campaign]
+  - topic: gas line repairs
+    keywords: [gas line, gas leak repair]
+
+# Names never to mention (fictional competitors).
+never_mention:
+  - Globex Pipes
+  - Initech Drains

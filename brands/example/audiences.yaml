@@ -1,0 +1,9 @@
+audiences:
+  - id: homeowners
+    description: Homeowners aged 30-65 who want to prevent problems and know when to call someone.
+    platforms: [instagram, facebook, youtube]
+    language: en-US
+  - id: property-managers
+    description: People who manage several rental units and need reliable, documented maintenance.
+    platforms: [linkedin, x]
+    language: en-US

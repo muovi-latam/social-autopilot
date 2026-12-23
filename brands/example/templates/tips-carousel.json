@@ -1,0 +1,18 @@
+{
+  "id": "tips-carousel",
+  "name": "Carousel: one tip per slide",
+  "format": "carousel",
+  "sizes": {
+    "instagram": { "width": 1080, "height": 1350 },
+    "linkedin": { "width": 1080, "height": 1350 }
+  },
+  "text_slots": [
+    { "id": "title", "max_chars": 40, "required": true },
+    { "id": "tip", "max_chars": 120, "required": true },
+    { "id": "call_to_action", "max_chars": 60, "required": true }
+  ],
+  "colors": { "background": "#FFFFFF", "text": "#0B3D5C", "accent": "#F2B134" },
+  "font": { "family": "Inter", "headline_weight": 800, "body_weight": 400 },
+  "logo": { "position": "top-left", "max_width_pct": 15 },
+  "slides": { "min": 3, "max": 7 }
+}

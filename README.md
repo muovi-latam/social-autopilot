@@ -2,7 +2,7 @@
 
 A self-hosted system that plans, drafts and publishes a business's social media every week, from what is actually happening in that business and its market.
 
-> **Status: design.** There is no code yet. The design is in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
+> **Status: early development.** The project skeleton and the brand-kit format are in place; the weekly loop is not built yet. The design is in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
 
 ## What it does
 
@@ -27,6 +27,56 @@ Every week it:
 ## Who it is for
 
 Small and mid-sized businesses and product teams that want a steady, useful social presence without a full-time social media team. It was started by [Muovi](https://www.muovi.com.ar), a local services marketplace in Argentina, which is its first user.
+
+## Development
+
+### Requirements
+
+- Node.js 22 (see `.nvmrc`) and npm 10 or later
+- Docker with Docker Compose, for Postgres 16 and the full stack
+
+### Layout
+
+| Path | What it is |
+|---|---|
+| `packages/core` | Domain types, zod schemas, the brand-kit format and `checkRules`. No I/O, except the brand-kit loader exported from `@social-autopilot/core/node`. |
+| `apps/server` | Fastify HTTP API (`src/index.ts`), the pg-boss worker (`src/worker.ts`) and the Postgres migrations (`src/db/migrations`). |
+| `apps/web` | Vite + React + Tailwind web app (the calendar). |
+| `brands/example` | A fictional brand kit (Acme Plumbing) to copy from. |
+
+### Run everything in Docker
+
+```sh
+cp .env.example .env   # then change the password
+docker compose up --build
+```
+
+This starts Postgres, runs the migrations, and starts the API on http://localhost:3000, the worker, and the web app on http://localhost:8080.
+
+### Run locally
+
+```sh
+npm install
+cp .env.example .env
+docker compose up -d postgres
+npm run db:migrate
+npm run dev        # API on :3000, worker, web on :5173
+```
+
+The server and the worker read `.env` from the repository root; the web app proxies `/api` to the API.
+
+### Scripts
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | API and web app in watch mode |
+| `npm run build` | Builds every workspace |
+| `npm run typecheck` | TypeScript, every workspace |
+| `npm run lint` | ESLint and Prettier check |
+| `npm run test` | Vitest, every workspace |
+| `npm run db:migrate` | Applies pending migrations to `DATABASE_URL` |
+
+CI runs install, typecheck, lint, test and build on every push and pull request.
 
 ## Licence
 
