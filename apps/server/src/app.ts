@@ -20,6 +20,8 @@ import type {
   UpdateTopicInput,
 } from '@social-autopilot/core';
 import { runPlanBodySchema, weekStartSchema } from '@social-autopilot/core';
+import type { CalendarRoutesDeps } from './calendar/routes.js';
+import { registerCalendarRoutes } from './calendar/routes.js';
 import type { MediaRoutesDeps } from './media/routes.js';
 import { registerMediaRoutes } from './media/routes.js';
 import type { RenderRoutesDeps } from './renders/routes.js';
@@ -60,11 +62,13 @@ export interface AppDeps {
   media?: MediaRoutesDeps;
   /** Rendering (issue #9); its routes are registered only when it is given. */
   renders?: RenderRoutesDeps;
+  /** The calendar, approvals and edits (issue #11); registered only when it is given. */
+  calendar?: CalendarRoutesDeps;
 }
 
 /**
- * Postgres errors raised by the database's own rules (the triggers of migrations 0001 and
- * 0005): a write the code should have refused first. Reported as a conflict, not a crash.
+ * Postgres errors raised by the database's own rules (the triggers of migrations 0001, 0005 and
+ * 0007): a write the code should have refused first. Reported as a conflict, not a crash.
  */
 const RULE_VIOLATIONS = new Set(['23514', '23001']);
 const ruleViolation = (error: unknown) =>
@@ -77,6 +81,7 @@ const STATUS: Record<StoreError['code'], number> = {
   invalid: 400,
   conflict: 409,
   not_approved: 409,
+  blocked: 409,
 };
 
 const brandQuerySchema = z.object({ brandId: z.string().uuid().optional() });
@@ -88,7 +93,9 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof StoreError) {
-      return reply.code(STATUS[error.code]).send({ error: error.message, code: error.code });
+      return reply
+        .code(STATUS[error.code])
+        .send({ error: error.message, code: error.code, ...(error.details ?? {}) });
     }
     if (error instanceof Error && error.name === 'MediaStoreError') {
       app.log.error(error);
@@ -227,6 +234,11 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
 
   const renders = deps.renders;
   if (renders) registerRenderRoutes(app, renders);
+
+  // --- Calendar, approvals and edits (issue #11) ------------------------------------------
+
+  const calendar = deps.calendar;
+  if (calendar) registerCalendarRoutes(app, calendar);
 
   // --- Team notes and sources ----------------------------------------------------
 

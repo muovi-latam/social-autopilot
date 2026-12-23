@@ -86,7 +86,47 @@ export interface PostVersionsTable {
   created_by: string;
   instruction: string | null;
   checks: ColumnType<unknown, string | undefined, string>;
+  quality: ColumnType<unknown, string | undefined, string>;
   generation: ColumnType<unknown, string | null | undefined, string | null>;
+  created_at: CreatedAt;
+}
+
+export interface CheckAcknowledgementsTable {
+  id: Generated<string>;
+  post_version_id: string;
+  check_index: number;
+  code: 'check_figure' | 'check_quote';
+  match: string | null;
+  acknowledged_by: string;
+  acknowledged_at: CreatedAt;
+}
+
+export interface VersionModelReviewsTable {
+  post_version_id: string;
+  status: 'done' | 'skipped' | 'refused' | 'failed';
+  model: string | null;
+  scores: ColumnType<unknown, string | null | undefined, string | null>;
+  reason: string | null;
+  same_provider: Generated<boolean>;
+  created_at: CreatedAt;
+}
+
+export interface PostProposalsTable {
+  id: Generated<string>;
+  brand_id: string;
+  post_id: string;
+  base_version_id: string;
+  instruction: string;
+  requested_by: string;
+  status: Generated<'proposed' | 'accepted' | 'discarded'>;
+  content: Json;
+  template_id: string | null;
+  checks: ColumnType<unknown, string | undefined, string>;
+  quality: ColumnType<unknown, string | undefined, string>;
+  generation: ColumnType<unknown, string | null | undefined, string | null>;
+  accepted_version_id: string | null;
+  decided_by: string | null;
+  decided_at: Timestamp | null;
   created_at: CreatedAt;
 }
 
@@ -300,4 +340,7 @@ export interface Database {
   render_sets: RenderSetsTable;
   renders: RendersTable;
   render_video_jobs: RenderVideoJobsTable;
+  check_acknowledgements: CheckAcknowledgementsTable;
+  version_model_reviews: VersionModelReviewsTable;
+  post_proposals: PostProposalsTable;
 }

@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import { expect, it } from 'vitest';
-import { describeWithDb, useTestDatabase } from '../../__tests__/helpers/db.js';
+import { describeWithDb, markRendered, useTestDatabase } from '../../__tests__/helpers/db.js';
 import { contentWith, fakeSha, libraryItem } from '../../media/__tests__/fixtures.js';
 import {
   addVersion,
@@ -31,6 +31,8 @@ const approve = async (postId: string) => {
   const post = await getPost(getDb(), postId);
   const latest = post?.versions.at(-1);
   if (!latest) throw new Error('no version');
+  if (latest.templateId ?? latest.content.mediaPlan?.templateId)
+    await markRendered(getDb(), latest.id);
   return approveVersion(getDb(), { postVersionId: latest.id, approver: 'ana@example.com' });
 };
 
@@ -142,8 +144,13 @@ describeWithDb('media library store', () => {
     expect(withdrawn.item.usable).toBe(false);
     expect(withdrawn.postsSentBackToDraft).toEqual([post.id]);
     expect((await getPost(db, post.id))?.status).toBe('draft');
-    // …and it cannot be approved again: refused in code…
-    await expect(approve(post.id)).rejects.toMatchObject({ code: 'conflict' });
+    // …and it cannot be approved again: refused in code, with the check listed…
+    await expect(approve(post.id)).rejects.toMatchObject({
+      code: 'blocked',
+      details: {
+        blocking: [expect.objectContaining({ code: 'media_unusable', mediaId: people.id })],
+      },
+    });
     // …and by the database when the code is bypassed.
     await expect(
       db.updateTable('posts').set({ status: 'approved' }).where('id', '=', post.id).execute(),

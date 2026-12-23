@@ -8,7 +8,7 @@ import {
   priceKey,
 } from '@social-autopilot/llm';
 import type { TextModel, TextResult } from '@social-autopilot/llm';
-import { describeWithDb, useTestDatabase } from '../../__tests__/helpers/db.js';
+import { describeWithDb, markRendered, useTestDatabase } from '../../__tests__/helpers/db.js';
 import { need, stubModel, toolCallResult } from '../../__tests__/helpers/llm.js';
 import { buildApp } from '../../app.js';
 import type { BudgetPolicy } from '../../config.js';
@@ -289,30 +289,68 @@ describeWithDb('drafter', () => {
     expect(version.generation?.retried).toBe(true);
   });
 
-  it('stores brand-rule, disclosure and figure flags with the version', async () => {
+  it('redrafts a fixable flag once, then stores what is still wrong with the version', async () => {
     const { db, topic, deps, approve } = await setup({ platforms: ['facebook'], format: 'image' });
     await approve();
-    const script = stubModel(
-      call({
-        text: 'The cheapest way through the cold: 40% of burst pipes are preventable, and a visit is $90.',
-        hashtags: [],
-        media_plan: {
-          template_id: 'single-headline',
-          slots: [
-            { slot: 'image', source: 'generate', prompt: 'A frosted pipe', alt: 'A frosted pipe' },
-          ],
-        },
-      }),
-    );
+    const flagged = call({
+      text: 'The cheapest way through the cold: 40% of burst pipes are preventable, and a visit is $90.',
+      hashtags: [],
+      media_plan: {
+        template_id: 'single-headline',
+        slots: [
+          { slot: 'image', source: 'generate', prompt: 'A frosted pipe', alt: 'A frosted pipe' },
+        ],
+      },
+    });
+    // The same draft twice: the one automatic redraft does not fix it; no third call is made.
+    const script = stubModel(flagged, flagged, flagged);
     await draftTopic(deps(script.model), { topicId: topic.id, trigger: 'api' });
-    // Brand rules and figures are not hard limits: no second call.
-    expect(script.requests).toHaveLength(1);
+    expect(script.requests).toHaveLength(2);
+    const feedback = need(script.requests[1]).messages[2];
+    expect(feedback?.role === 'tool' && feedback.content).toMatch(/breaks the brand rules/);
+    expect(feedback?.role === 'tool' && feedback.content).toMatch(/cheapest/);
+    // A figure is not sent back: a person checks it.
+    expect(feedback?.role === 'tool' && feedback.content).not.toMatch(/\$90/);
     const [post] = await listPostsForTopics(db, [topic.id]);
-    expect(need(post?.versions[0]).checks.map((c) => [c.code, c.match ?? null])).toEqual([
+    const version = need(post?.versions[0]);
+    expect(version.checks.map((c) => [c.code, c.match ?? null])).toEqual([
       ['brand_rule', 'cheapest'],
       ['missing_disclosure', null],
       ['check_figure', '$90'],
     ]);
+    expect(version.generation?.retried).toBe(true);
+    expect(version.generation?.redraftedFor).toEqual(['brand_rule', 'missing_disclosure']);
+  });
+
+  it('keeps the redraft when it fixes the flags', async () => {
+    const { db, topic, deps, approve } = await setup({ platforms: ['facebook'], format: 'image' });
+    await approve();
+    const plan = {
+      template_id: 'single-headline',
+      slots: [
+        { slot: 'image', source: 'generate', prompt: 'A frosted pipe', alt: 'A frosted pipe' },
+      ],
+    };
+    const script = stubModel(
+      call({
+        text: 'The cheapest way through the cold. Image generated with AI',
+        hashtags: [],
+        media_plan: plan,
+      }),
+      call({
+        text: 'Wrap the pipes by the outside walls first. Image generated with AI',
+        hashtags: [],
+        media_plan: plan,
+      }),
+    );
+    await draftTopic(deps(script.model), { topicId: topic.id, trigger: 'api' });
+    expect(script.requests).toHaveLength(2);
+    const [post] = await listPostsForTopics(db, [topic.id]);
+    const version = need(post?.versions[0]);
+    expect(version.content.text).toMatch(/^Wrap the pipes/);
+    expect(version.checks.filter((c) => c.severity === 'error')).toEqual([]);
+    expect(version.generation?.redraftedFor).toEqual(['brand_rule']);
+    expect(version.quality.some((q) => q.code === 'hook')).toBe(true);
   });
 
   it('retries an unusable output once, then records the platform as failed', async () => {
@@ -358,6 +396,7 @@ describeWithDb('drafter', () => {
     });
     const [post] = await listPostsForTopics(db, [topic.id]);
     const v1 = need(post?.versions[0]);
+    await markRendered(db, v1.id);
     await approveVersion(db, { postVersionId: v1.id, approver: 'ana@example.com' });
     expect((await getPost(db, v1.postId))?.status).toBe('approved');
 

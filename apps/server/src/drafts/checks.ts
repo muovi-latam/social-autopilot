@@ -220,6 +220,29 @@ function brandChecks(input: CheckDraftInput, fields: Field[]): DraftCheck[] {
       });
     }
   }
+  // A banned word or a never-mention name run together inside a hashtag (#cheapestplumber,
+  // #GlobexPipes), which the whole-word match cannot see; lint_post.py does the same for names.
+  const squash = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const found = new Set(
+    checks.filter((c) => c.match !== undefined).map((c) => squash(c.match ?? '')),
+  );
+  const terms = [...input.kit.rules.banned_words, ...input.kit.rules.never_mention].filter(
+    (t) => squash(t).length >= 4,
+  );
+  for (const tag of new Set(input.content.text.match(HASHTAG_RE) ?? [])) {
+    const squashed = squash(tag);
+    if (found.has(squashed)) continue;
+    const term = terms.find((t) => squashed.includes(squash(t)));
+    if (!term) continue;
+    checks.push({
+      code: 'brand_rule',
+      severity: 'error',
+      where: 'hashtags',
+      message: `hashtag contains "${term}" (banned_words or never_mention)`,
+      match: tag,
+      hardLimit: false,
+    });
+  }
   // The disclosure belongs in the text that is posted, once.
   const conditions = disclosureConditions(input.format, input.content);
   if (conditions.length > 0) {

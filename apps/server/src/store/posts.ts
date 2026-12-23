@@ -11,6 +11,7 @@ import type {
 import {
   addVersionSchema,
   createPostSchema,
+  draftCheckBlocking,
   reviewVersionSchema,
   schedulePostSchema,
 } from '@social-autopilot/core';
@@ -18,6 +19,7 @@ import type { Database } from '../db/types.js';
 import { renderCostByVersion } from './costs.js';
 import { StoreError, notFound } from './errors.js';
 import { combineChecks, currentRender, listRenderSets } from './renders.js';
+import { reviewVersions } from './reviews.js';
 import { toApproval, toPost, toVersion } from './rows.js';
 
 /**
@@ -30,7 +32,7 @@ import { toApproval, toPost, toVersion } from './rows.js';
 
 type Db = Kysely<Database>;
 
-async function lockPost(trx: Transaction<Database>, postId: string) {
+export async function lockPost(trx: Transaction<Database>, postId: string) {
   const post = await trx
     .selectFrom('posts')
     .selectAll()
@@ -41,7 +43,7 @@ async function lockPost(trx: Transaction<Database>, postId: string) {
   return post;
 }
 
-async function latestVersion(db: Db, postId: string) {
+export async function latestVersion(db: Db, postId: string) {
   return db
     .selectFrom('post_versions')
     .selectAll()
@@ -51,7 +53,7 @@ async function latestVersion(db: Db, postId: string) {
     .executeTakeFirst();
 }
 
-async function insertVersion(
+export async function insertVersion(
   trx: Transaction<Database>,
   postId: string,
   versionNumber: number,
@@ -61,6 +63,7 @@ async function insertVersion(
     createdBy: string;
     instruction?: string | null;
     checks?: PostVersion['checks'];
+    quality?: PostVersion['quality'];
     generation?: PostVersion['generation'] | undefined;
   },
 ) {
@@ -74,6 +77,7 @@ async function insertVersion(
       created_by: data.createdBy,
       instruction: data.instruction ?? null,
       checks: JSON.stringify(data.checks ?? []),
+      quality: JSON.stringify(data.quality ?? []),
       generation: data.generation ? JSON.stringify(data.generation) : null,
     })
     .returningAll()
@@ -113,10 +117,12 @@ export async function getPost(db: Db, postId: string): Promise<PostDetail | null
     ),
   ]);
   const renders = renderSets.get(postId) ?? [];
+  const parsed = versions.map(toVersion);
+  const reviews = await reviewVersions(db, parsed, renders);
   return {
     ...toPost(post),
-    versions: versions.map((row) => {
-      const version = toVersion(row);
+    versions: parsed.map((version) => {
+      const row = version;
       return {
         ...version,
         approvals: approvals
@@ -124,6 +130,7 @@ export async function getPost(db: Db, postId: string): Promise<PostDetail | null
           .map(toApproval),
         renderCostUsd: costs.get(row.id) ?? 0,
         allChecks: combineChecks(version.checks, currentRender(renders, row.id)?.checks ?? []),
+        review: reviews.get(row.id) ?? null,
       };
     }),
     signalIds: signals.map((row) => row.signal_id),
@@ -152,7 +159,7 @@ export async function listPostsForTopics(
   return posts;
 }
 
-async function requirePost(db: Db, postId: string): Promise<PostDetail> {
+export async function requirePost(db: Db, postId: string): Promise<PostDetail> {
   const post = await getPost(db, postId);
   if (!post) throw notFound('post', postId);
   return post;
@@ -222,6 +229,12 @@ export async function addVersion(db: Db, input: AddVersionInput): Promise<PostVe
       throw new StoreError('conflict', `post ${post.id} is already published`);
     }
     const latest = await latestVersion(trx, post.id);
+    if (data.baseVersionId && latest?.id !== data.baseVersionId) {
+      throw new StoreError(
+        'conflict',
+        `the edit was made on an older version; the post is at version ${latest?.version_number ?? 0}: reload and edit the latest`,
+      );
+    }
     const version = await insertVersion(trx, post.id, (latest?.version_number ?? 0) + 1, data);
     if (post.status === 'rejected' || post.status === 'failed') {
       await trx
@@ -278,13 +291,81 @@ async function assertMediaUsable(trx: Transaction<Database>, postVersionId: stri
   }
 }
 
-/** A person approves the latest version of a draft post; the post becomes approved. */
+/**
+ * The review of one version as the approval gate sees it, read inside the approval's
+ * transaction (after the acknowledgements given with it are written).
+ */
+async function reviewForGate(trx: Transaction<Database>, postId: string, versionId: string) {
+  const row = await trx
+    .selectFrom('post_versions')
+    .selectAll()
+    .where('id', '=', versionId)
+    .executeTakeFirstOrThrow();
+  const version = toVersion(row);
+  const renders = (await listRenderSets(trx, [postId])).get(postId) ?? [];
+  const review = (await reviewVersions(trx, [version], renders)).get(version.id);
+  if (!review) throw notFound('post version', versionId);
+  return { version, review };
+}
+
+/**
+ * Records the approver's acknowledgements of figure and quote checks on this version. Each id
+ * must name a `check_figure` or `check_quote` of the version; one already acknowledged is kept.
+ */
+async function acknowledge(
+  trx: Transaction<Database>,
+  version: PostVersion,
+  ids: readonly string[],
+  by: string,
+) {
+  for (const id of new Set(ids)) {
+    const index = Number(id.slice('draft:'.length));
+    const check = version.checks[index];
+    if (!check || draftCheckBlocking(check) !== 'unless_acknowledged') {
+      throw new StoreError(
+        'invalid',
+        `${id} is not a figure or quote check of version ${version.versionNumber}`,
+      );
+    }
+    await trx
+      .insertInto('check_acknowledgements')
+      .values({
+        post_version_id: version.id,
+        check_index: index,
+        code: check.code as 'check_figure' | 'check_quote',
+        match: check.match ?? null,
+        acknowledged_by: by,
+      })
+      .onConflict((oc) => oc.columns(['post_version_id', 'check_index']).doNothing())
+      .execute();
+  }
+}
+
+/**
+ * A person approves the latest version of a draft post; the post becomes approved. Refused
+ * (StoreError `blocked`, with the checks in `details.blocking`) while any blocking check stands
+ * on the version: there is no option, setting or flag that skips this, and the trigger of
+ * migration 0007 refuses the approval row too. Figures and quotes the approver checked are
+ * acknowledged in the same transaction, so a refused approval records nothing.
+ */
 export async function approveVersion(db: Db, input: ReviewVersionInput): Promise<Approval> {
   const data = reviewVersionSchema.parse(input);
   return db.transaction().execute(async (trx) => {
     const { version, post } = await lockForReview(trx, data.postVersionId);
     if (post.status !== 'draft') {
       throw new StoreError('conflict', `post ${post.id} is ${post.status}, not draft`);
+    }
+    const before = await reviewForGate(trx, post.id, version.id);
+    await acknowledge(trx, before.version, data.acknowledgements, data.approver);
+    const { review } = await reviewForGate(trx, post.id, version.id);
+    const blocking = review.checks.filter((c) => c.blocking);
+    if (blocking.length > 0) {
+      throw new StoreError(
+        'blocked',
+        `approval refused: ${blocking.length} blocking check(s) on version ${version.version_number}: ` +
+          blocking.map((c) => `${c.code} (${c.location})`).join('; '),
+        { blocking },
+      );
     }
     await assertMediaUsable(trx, version.id);
     const approval = await trx
@@ -362,6 +443,22 @@ export async function schedulePost(db: Db, input: SchedulePostInput): Promise<Po
     await trx
       .updateTable('posts')
       .set({ status: 'scheduled', scheduled_at: data.scheduledAt, updated_at: new Date() })
+      .where('id', '=', post.id)
+      .execute();
+    return requirePost(trx, post.id);
+  });
+}
+
+/** Takes a scheduled post off the calendar: it stays approved, with no time. */
+export async function unschedulePost(db: Db, postId: string): Promise<PostDetail> {
+  return db.transaction().execute(async (trx) => {
+    const post = await lockPost(trx, postId);
+    if (post.status !== 'scheduled') {
+      throw new StoreError('conflict', `post ${post.id} is ${post.status}, not scheduled`);
+    }
+    await trx
+      .updateTable('posts')
+      .set({ status: 'approved', scheduled_at: null, updated_at: new Date() })
       .where('id', '=', post.id)
       .execute();
     return requirePost(trx, post.id);

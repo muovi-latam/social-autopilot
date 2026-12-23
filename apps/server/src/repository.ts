@@ -15,6 +15,7 @@ import { topicViolations } from './planner/proposals.js';
 import type { Runtime } from './runtime.js';
 import {
   StoreError,
+  approveVersion,
   brandExists,
   budgetStatus,
   createNote,
@@ -28,7 +29,12 @@ import {
   listPostsForTopics,
   listPlanRuns,
   listTopics,
+  listCalendar,
+  listProposals,
   notFound,
+  rejectVersion,
+  schedulePost,
+  unschedulePost,
 } from './store/index.js';
 
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
@@ -37,13 +43,20 @@ type RuntimeView = Pick<
   Runtime,
   'brand' | 'plan' | 'collect' | 'nextWeekStart' | 'draft' | 'redraft'
 > &
-  Partial<Pick<Runtime, 'media' | 'swapSlot' | 'renderer'>>;
+  Partial<
+    Pick<
+      Runtime,
+      'media' | 'swapSlot' | 'renderer' | 'edit' | 'propose' | 'acceptProposal' | 'discardProposal'
+    >
+  >;
 
 export function createRepository(
   db: Kysely<Database>,
   policy: BudgetPolicy,
   runtime: RuntimeView,
+  options: { timeZone?: string } = {},
 ): AppDeps {
+  const timeZone = options.timeZone ?? 'UTC';
   const { brand, kit } = runtime.brand;
   const brandInfo: BrandInfo = {
     id: brand.id,
@@ -54,14 +67,38 @@ export function createRepository(
       description: a.description,
       platforms: a.platforms,
     })),
+    timezone: timeZone,
   };
   /** The planner, notes and sources run for the brand this deployment loaded. */
   const requireLoadedBrand = (brandId: string) => {
     if (brandId !== brand.id) throw notFound('loaded brand', brandId);
   };
 
-  const { media, swapSlot, renderer } = runtime;
+  const { media, swapSlot, renderer, edit, propose, acceptProposal, discardProposal } = runtime;
   return {
+    ...(edit && propose && acceptProposal && discardProposal
+      ? {
+          calendar: {
+            timeZone,
+            brandId: brand.id,
+            list: (range) => listCalendar(db, range),
+            getPost: (postId) => getPost(db, postId),
+            async approve(input) {
+              await approveVersion(db, input);
+            },
+            async reject(input) {
+              await rejectVersion(db, input);
+            },
+            schedule: (postId, at) => schedulePost(db, { postId, scheduledAt: at }),
+            unschedule: (postId) => unschedulePost(db, postId),
+            edit,
+            propose,
+            listProposals: (postId) => listProposals(db, postId),
+            accept: acceptProposal,
+            discard: discardProposal,
+          },
+        }
+      : {}),
     ...(renderer
       ? {
           renders: {

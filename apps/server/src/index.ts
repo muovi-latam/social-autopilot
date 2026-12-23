@@ -7,7 +7,10 @@ import { createRuntime } from './runtime.js';
 const config = loadConfig();
 const db = createDatabase(config.DATABASE_URL);
 const runtime = await createRuntime(config, db);
-const app = buildApp(createRepository(db, budgetPolicyFrom(config), runtime), { logger: true });
+const app = buildApp(
+  createRepository(db, budgetPolicyFrom(config), runtime, { timeZone: config.PLAN_TIMEZONE }),
+  { logger: true },
+);
 
 const shutdown = async () => {
   await app.close();

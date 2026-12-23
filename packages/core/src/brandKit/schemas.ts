@@ -95,6 +95,8 @@ export const audienceSchema = z.object({
   description: z.string().min(1),
   platforms: z.array(platformSchema).min(1),
   language: z.string().min(2),
+  /** Posts for this audience should end with a call to action (a quality check, never blocking). */
+  cta: z.boolean().default(false),
 });
 export type Audience = z.infer<typeof audienceSchema>;
 

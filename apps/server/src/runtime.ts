@@ -1,5 +1,5 @@
 import type { Kysely } from 'kysely';
-import type { DraftRun, PostDetail } from '@social-autopilot/core';
+import type { DraftRun, PostDetail, Proposal, ProposalResponse } from '@social-autopilot/core';
 import { addDays, weekStartOf } from '@social-autopilot/core';
 import type { LoadedBrand } from './brand.js';
 import { bootstrapBrand } from './brand.js';
@@ -16,6 +16,9 @@ import type {
   SwapSlotRequest,
 } from './drafts/drafter.js';
 import { draftApprovedTopics, draftTopic, redraftPost, swapSlotMedia } from './drafts/drafter.js';
+import type { EditRequest, ProposalRequest } from './drafts/editing.js';
+import { acceptProposalOf, discardProposalOf, editByHand, proposeEdit } from './drafts/editing.js';
+import { reviewPendingVersions } from './reviews/modelReview.js';
 import { mediaStoreFromConfig, uploadLimitsFromConfig } from './media/config.js';
 import type { MediaLibrary } from './media/library.js';
 import { createMediaLibrary } from './media/library.js';
@@ -61,6 +64,19 @@ export interface Runtime {
   swapSlot(request: SwapSlotRequest): Promise<PostDetail>;
   /** Renders post versions into images, carousel slides and videos (issue #9). */
   renderer: Renderer;
+  /** A person's edit as a new version (issue #11): checks rerun, render queued, no model. */
+  edit(request: EditRequest): Promise<PostDetail>;
+  /** The `draft` model's proposal from a plain-language instruction; the post does not change. */
+  propose(request: ProposalRequest): Promise<ProposalResponse>;
+  /** Accepts a proposal: a new version; refused when it is stale. */
+  acceptProposal(request: {
+    proposalId: string;
+    by: string;
+  }): Promise<{ proposal: Proposal; post: PostDetail }>;
+  /** Discards a proposal: nothing else changes. */
+  discardProposal(request: { proposalId: string; by: string }): Promise<Proposal>;
+  /** The worker's sweep: the `check` model scores new draft versions (issue #10). */
+  reviewPending(): Promise<number>;
 }
 
 export interface RuntimeOptions {
@@ -183,5 +199,18 @@ export async function createRuntime(
     media,
     swapSlot: (request) => swapSlotMedia(drafter, request),
     renderer,
+    edit: (request) => editByHand(drafter, request),
+    propose: (request) => proposeEdit(drafter, request),
+    acceptProposal: (request) => acceptProposalOf(drafter, request),
+    discardProposal: (request) => discardProposalOf(drafter, request),
+    reviewPending: () =>
+      reviewPendingVersions({
+        db,
+        brand: { id: brand.brand.id, name: brand.brand.name },
+        kit: brand.kit,
+        model: () => textModel(models, 'check'),
+        drafterProvider: () => models.models.draft?.provider ?? null,
+        log,
+      }),
   };
 }

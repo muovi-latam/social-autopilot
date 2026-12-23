@@ -2,7 +2,7 @@
 
 A self-hosted system that plans, drafts and publishes a business's social media every week, from what is actually happening in that business and its market.
 
-> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters, the weekly planner with topic approval, drafting (one post per platform, with the deterministic checks), the media library (your own photos first, tagged, with consent) and rendering (images, carousels and short videos from the brand's templates, with generated pictures and clips where the plan asks for them) are in place; the model-based checks and publishing are not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
+> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters, the weekly planner with topic approval, drafting (one post per platform, with the deterministic checks), the media library (your own photos first, tagged, with consent) and rendering (images, carousels and short videos from the brand's templates, with generated pictures and clips where the plan asks for them), the checks with a quality score and the approval gate, and the calendar (approve, schedule, edit by hand or by instruction) are in place; publishing is not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
 
 ## What it does
 
@@ -107,9 +107,24 @@ Every AI and paid data call is logged in `cost_entries` with its provider, model
 3. **Review.** Cited ids the model was not given are dropped and the topic flagged; a topic citing no signal is kept only if marked evergreen; the brand rules run on the title and angle and violations are shown next to the topic. Topics are stored as `proposed`.
 4. **Approve.** On the Topics page a person approves, rejects (with a note the next plan reads) or edits each proposed topic. Only approved topics are drafted.
 5. **Draft.** Within a minute of an approval (`DRAFT_SWEEP_CRON`) the worker drafts one post per platform the topic lists, with the `draft` model and a `write_post` tool: the text, the title (YouTube), the thread (X), the slides (carousels), hashtags, and a media plan: a template from the brand kit and, per media slot, a photo from the brand's library, an AI image to generate, or none, with alt text. Each `library` slot gets the best usable photo from the brand's media library before the version is stored (see below). The draft also carries the words for the template (`overlay`: headline, subhead or hook) and, for a video, a spoken script in beats. The system prompt is `prompts/draft.v2.md` with the platform's guidance from `prompts/platforms/`, distilled from the skills; the brand kit, the topic and its signals sit in data blocks.
-6. **Check.** Each draft is checked at once, without a model: the platform limits from `skills/_lib/platforms.json` (the file the skills' linter reads; a verified limit is an error, an unverified one a warning), the template's slide range, the brand rules (with the AI disclosure when the plan generates media), `{{...}}` placeholders left in, and every number, price, percentage or date not found in the cited signals ("check figure"), and quotes not found in them. A draft that breaks a hard limit goes back to the model once with the problems; a second miss is stored with its flags, never trimmed. The checks are stored with the version.
+6. **Check.** Each draft is checked at once, without a model: the platform limits from `skills/_lib/platforms.json` (the file the skills' linter reads; a verified limit is an error, an unverified one a warning), the template's slide range, the brand rules (with the AI disclosure when the plan generates media), `{{...}}` placeholders left in, and every number, price, percentage or date not found in the cited signals ("check figure"), and quotes not found in them. A draft with a problem a redraft can fix (a hard limit, a brand rule, a missing disclosure, a placeholder) goes back to the model once, automatically, with the problems; a second miss is stored with its flags, never trimmed, and blocks approval. Figures and quotes are never sent back: a person checks them. Quality checks run next (see [Checks and the approval gate](#checks-and-the-approval-gate)). The checks are stored with the version.
 7. **Redraft.** On the Drafts page a person reads the drafts of each topic side by side and asks for a new version in plain words ("make the hook shorter"). The instruction is stored on the new version, and a new version sends an approved post back to draft.
 8. **Render.** Every new version with a template is queued for rendering (a database trigger, so a redraft or a photo swap renders again), and the worker renders it within a minute (`RENDER_SWEEP_CRON`). See below.
+9. **Review and schedule.** On the Calendar page (month or week, in the brand's time zone, `PLAN_TIMEZONE`) a person opens a post, reads every check of its latest version with the quality score, ticks the figures they checked, and approves or rejects it with their name. An approved post is scheduled with the time picker, or dragged to another day (Alt + arrow keys from the keyboard). A post can be edited by hand there, or changed by instruction: the model returns a proposal shown as a diff, and nothing changes until the person accepts it.
+
+### Checks and the approval gate
+
+Every version has one list of checks (`GET /posts/:id` → `versions[].review`), each with a code, a severity (`error`, `warning`, `info`), where it is, a message and whether it **blocks approval**:
+
+- **Drafting checks** (above): limits, brand rules, disclosures, placeholders, figures and quotes.
+- **Render checks**: a version with a template needs a finished render; a failed render, a missing picture or text that does not fit is an error.
+- **Media**: a library item that cannot be used now (people without consent, deleted).
+- **Quality checks**, never blocking, from the skill pack's own rules: the hook (the first line, the cover slide or the first beat on screen) scored as `skills/_lib/hookscore.py` scores it (ported to TypeScript, `apps/server/src/drafts/hookscore.ts`, and kept equal by a shared test fixture); one idea per post (competing calls to action, many figures); the first line against the platform's visible window and an opening hashtag (`platforms.json`; the window is unverified, so it is a note); stock phrasing and structures from `skills/_lib/slop.json` in the audience's language; sentence length (over 25 words in English, 30 in Spanish and other languages); hashtag hygiene (duplicates, a tag in the first line; a banned word or never-mention name hidden in a hashtag is a brand rule, so it blocks); a call to action when the audience has `cta: true` in `audiences.yaml`; links where the platform does not make them clickable.
+- **The model's opinion** (optional): the `check` step's model scores the latest version of each draft post on hook, clarity and brand voice fit, 1 to 5 with a one-line reason, in the worker (`REVIEW_SWEEP_CRON`), under the `check` budget. Use a different provider from the drafter's; the same provider is noted. It is never blocking and not part of the score; without a `check` model, or when the budget refuses, the version gets a note saying so.
+
+**Quality score** (0 to 100, per version, shown on the Calendar page): `100 − Σ min(40, penalties of one kind of check)`, where an error costs 20, a warning 6, a note 0; the hook costs `(100 − hook score) ÷ 5`; a figure or quote a person checked costs 0; the model's opinion costs nothing. The cap per kind keeps ten stock words from hiding everything else (`packages/core/src/review.ts`).
+
+**Approval is refused** (409 `blocked`, with the checks listed) while any of these stands on the version: a hard platform or template limit; a banned word, claim, name or topic; contact data the brand forbids; a missing required disclosure; an unresolved placeholder; no finished render, a failed render or a render error (text overflow, missing picture); library media showing people without consent; a figure or quote not found in the signals, unless the approver acknowledges each one ("I checked this figure"), which is recorded with who and when for that version only. The database refuses such an approval too (migration `0007`), and only the latest version can be approved. Scheduling needs an approval of the latest version, and any new version sends an approved or scheduled post back to draft. There is no setting that turns any of this off; a test reads the configuration to keep it so.
 
 ### Rendering
 
@@ -123,7 +138,7 @@ The worker turns each version into the files that would be posted, with `package
 - **Stored.** Each render is a render set (`render_sets`) with its files (`renders`, in the media store under `renders/`), both immutable once done. Rendering again adds a new set; the version's render is its newest finished set, and older ones stay for the record. A queued render of an older version is closed when a new version arrives.
 - **Cost.** What the pictures, clips and voice of a version cost is shown on the Drafts page, from `cost_entries`.
 
-Render checks do not block approval yet; the review gate comes with the model-based checks.
+A render's errors block approval (see the approval gate above); its warnings do not.
 
 ### Media library
 
@@ -143,11 +158,11 @@ Every plan run is recorded in `plan_runs`. A budget refusal is recorded as `refu
 
 ### HTTP API
 
-The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HOST`), and the names given in `decidedBy` and `createdBy` are recorded as sent. Do not expose it to a network. Brand-scoped routes default to the loaded brand; `?brandId=` picks another.
+The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HOST`), and the names given in `decidedBy`, `createdBy`, `approvedBy` and `by` are recorded as sent. Do not expose it to a network. Brand-scoped routes default to the loaded brand; `?brandId=` picks another.
 
 | Route | What it does |
 |---|---|
-| `GET /brand` | The loaded brand and its audiences |
+| `GET /brand` | The loaded brand, its audiences and its time zone |
 | `GET /budget` | This week's cap, spent, reserved and remaining, and the switches |
 | `GET /topics?weekStart=YYYY-MM-DD` | The week's topics (next week by default), the signals they cite and the latest plan run |
 | `POST /topics/:id/decision` | `{ decision: approved \| rejected, decidedBy, note? }`; proposed topics only (409 otherwise) |
@@ -166,6 +181,13 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `POST /posts/:id/render` | `{ requestedBy }`: render the latest version again; 202 with the queued set (or the one already queued). 409 when the post is published or has no template |
 | `GET /renders/:id/file` | A rendered image or video, with its stored type, `inline`, `nosniff`, a sandbox CSP and byte ranges |
 | `POST /posts/:id/media` | `{ slotIndex, mediaId, requestedBy }`: put a library item in a slot of the latest version, as a new version |
+| `GET /calendar?from&to&platform` | The brand's posts between two instants (at most 62 days): scheduled or published ones by their time, others by their topic's planned day; each with its latest version's quality score and blocking count, and the time zone |
+| `POST /posts/:id/approve` | `{ versionId, approvedBy, acknowledgements?: ["draft:<n>"], note? }`: approve the latest version, recording the figures and quotes checked. 409 `blocked` with `blocking` (the checks) when a blocking check stands; 409 for an older version |
+| `POST /posts/:id/reject` | `{ versionId, note, by }` |
+| `POST /posts/:id/schedule` / `POST /posts/:id/unschedule` | `{ at }`: schedule or move a post whose latest version is approved (409 `not_approved` otherwise) / take it off the schedule, still approved |
+| `PATCH /posts/:id/content` | `{ baseVersionId, content: { text?, title?, thread?, slides?, overlay?, script? }, by }`: a new version written by the person; checks run again, a render is queued, an approved post goes back to draft. 409 when `baseVersionId` is not the latest |
+| `POST /posts/:id/proposals` / `GET /posts/:id/proposals` | `{ instruction, by }`: the `draft` model's proposal (201), or the reason it has none (200, `refused` or `failed`); nothing changes on the post / the post's proposals, with `stale` when the post moved on |
+| `POST /proposals/:id/accept` / `POST /proposals/:id/discard` | `{ by }`: accept as a new version (409 when stale or decided) / discard |
 | `POST /plan/run` | `{ weekStart?, force? }`: plan now; returns the run (`succeeded`, `refused` or `failed`, with the reason) |
 | `GET /plan/runs?weekStart=` | The week's plan runs, newest first |
 | `POST /notes` / `GET /notes` | Add a team note `{ text, createdBy, observedAt?, kind?, url?, tags? }` / list the latest |
@@ -184,8 +206,9 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `WEEKLY_PLAN_CRON` | `0 9 * * 4` | When the planner runs (it plans next week) |
 | `DRAFT_SWEEP_CRON` | `* * * * *` | How often the worker drafts newly approved topics |
 | `RENDER_SWEEP_CRON` | `* * * * *` | How often the worker renders queued versions and polls video jobs |
+| `REVIEW_SWEEP_CRON` | `* * * * *` | How often the worker asks the `check` model to score new draft versions (once each) |
 | `RENDER_VOICE_ID` | (none) | The voice the `voice` step reads video scripts with; without it, videos have captions only |
-| `PLAN_TIMEZONE` | `UTC` | IANA time zone of both schedules; weeks still start Monday 00:00 UTC |
+| `PLAN_TIMEZONE` | `UTC` | IANA time zone of the schedules and the brand's time zone on the calendar; weeks still start Monday 00:00 UTC |
 | `MEDIA_STORE` | `local` | Where library files live: `local` or `s3` |
 | `MEDIA_DIR` | `data/media` (`/data/media` in Docker, a volume) | The library's folder when `MEDIA_STORE=local` |
 | `MEDIA_MAX_IMAGE_MB` / `MEDIA_MAX_VIDEO_MB` | `25` / `200` | Upload caps |

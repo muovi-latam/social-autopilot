@@ -22,6 +22,9 @@ export const describeWithDb = (name: string, fn: () => void) =>
   url ? describe(name, fn) : describe.skip(`${name} (skipped: TEST_DATABASE_URL is not set)`, fn);
 
 const TABLES = [
+  'post_proposals',
+  'version_model_reviews',
+  'check_acknowledgements',
   'render_video_jobs',
   'renders',
   'render_sets',
@@ -72,4 +75,39 @@ export function useTestDatabase(): () => Kysely<Database> {
     if (!db) throw new Error('test database not initialised');
     return db;
   };
+}
+
+/**
+ * Records a finished render of a version, as the render worker would: a version with a
+ * template cannot be approved before it has one (migration 0007). `checks` are the render's
+ * checks (an `error` one blocks approval).
+ */
+export async function markRendered(
+  db: Kysely<Database>,
+  postVersionId: string,
+  options: { status?: 'done' | 'failed'; checks?: unknown[] } = {},
+): Promise<void> {
+  const version = await db
+    .selectFrom('post_versions as v')
+    .innerJoin('posts as p', 'p.id', 'v.post_id')
+    .select(['v.post_id', 'p.brand_id'])
+    .where('v.id', '=', postVersionId)
+    .executeTakeFirstOrThrow();
+  // The insert trigger of migration 0006 may have queued one already; finish it.
+  await db.deleteFrom('render_sets').where('post_version_id', '=', postVersionId).execute();
+  await db
+    .insertInto('render_sets')
+    .values({
+      brand_id: version.brand_id,
+      post_id: version.post_id,
+      post_version_id: postVersionId,
+      trigger: 'version',
+      requested_by: null,
+      status: options.status ?? 'done',
+      reason: options.status === 'failed' ? 'test failure' : null,
+      checks: JSON.stringify(options.checks ?? []),
+      started_at: new Date(),
+      finished_at: new Date(),
+    })
+    .execute();
 }

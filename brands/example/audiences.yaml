@@ -7,3 +7,5 @@ audiences:
     description: People who manage several rental units and need reliable, documented maintenance.
     platforms: [linkedin, x]
     language: en-US
+    # The posts for this audience should end with a call to action (a quality check notes one missing).
+    cta: true

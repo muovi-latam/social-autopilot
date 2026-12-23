@@ -14,6 +14,7 @@ import {
   slideSchema,
 } from './drafting.js';
 import { combinedCheckSchema, renderSetSchema } from './rendering.js';
+import { qualityCheckSchema, versionReviewSchema } from './review.js';
 import { isWeekStart } from './week.js';
 
 /**
@@ -172,6 +173,8 @@ export const postVersionSchema = z.object({
   instruction: z.string().nullable(),
   /** The deterministic checks run when the version was written. */
   checks: z.array(draftCheckSchema).default([]),
+  /** The deterministic quality checks run when the version was written (issue #10). */
+  quality: z.array(qualityCheckSchema).default([]),
   /** How the drafter produced it; null for a version written by a person. */
   generation: draftGenerationSchema.nullable().default(null),
   createdAt: timestamp,
@@ -205,6 +208,8 @@ export const postDetailSchema = postSchema.extend({
       renderCostUsd: z.number().nonnegative().default(0),
       /** The drafting checks plus those of the version's latest finished render. */
       allChecks: z.array(combinedCheckSchema).default([]),
+      /** Every check, which block approval, and the quality score (issue #10). */
+      review: versionReviewSchema.nullable().default(null),
     }),
   ),
   signalIds: z.array(uuid),
@@ -218,6 +223,7 @@ const versionFields = {
   createdBy: actor,
   instruction: z.string().trim().min(1).nullish(),
   checks: z.array(draftCheckSchema).default([]),
+  quality: z.array(qualityCheckSchema).default([]),
   generation: draftGenerationSchema.nullish(),
 };
 
@@ -231,13 +237,23 @@ export const createPostSchema = z.object({
 });
 export type CreatePostInput = z.input<typeof createPostSchema>;
 
-export const addVersionSchema = z.object({ postId: uuid, ...versionFields });
+export const addVersionSchema = z.object({
+  postId: uuid,
+  ...versionFields,
+  /** The version the change was made on: refused (conflict) when it is not the latest any more. */
+  baseVersionId: uuid.optional(),
+});
 export type AddVersionInput = z.input<typeof addVersionSchema>;
 
 export const reviewVersionSchema = z.object({
   postVersionId: uuid,
   approver: actor,
   note: z.string().trim().min(1).nullish(),
+  /**
+   * Approval only: the figure and quote checks the approver checked (`draft:<index>`), recorded
+   * with who and when for this version.
+   */
+  acknowledgements: z.array(z.string().regex(/^draft:\d+$/)).default([]),
 });
 export type ReviewVersionInput = z.input<typeof reviewVersionSchema>;
 

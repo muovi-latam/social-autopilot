@@ -1,5 +1,6 @@
 import type { Kysely } from 'kysely';
 import type {
+  Audience,
   BrandKit,
   DraftAttempt,
   DraftCheck,
@@ -10,6 +11,7 @@ import type {
   PostContent,
   PostDetail,
   PostFormat,
+  QualityCheck,
   Signal,
   Topic,
 } from '@social-autopilot/core';
@@ -37,6 +39,7 @@ import {
   startDraftRun,
 } from '../store/index.js';
 import { checkDraft } from './checks.js';
+import { checkQuality } from './quality.js';
 import { resolveMediaPlan, slotKindFor, usableItem } from './mediaPlan.js';
 import type { PlatformLimits } from './platformLimits.js';
 import {
@@ -80,7 +83,7 @@ export interface DrafterDeps {
   log?: (message: string) => void;
 }
 
-const describe = (error: unknown) =>
+export const describe = (error: unknown) =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
 /** Errors a second attempt cannot fix. */
@@ -101,16 +104,37 @@ class DraftOutputError extends Error {
   }
 }
 
-interface Drafted {
+export interface Drafted {
   content: PostContent;
   templateId: string | null;
   checks: DraftCheck[];
+  quality: QualityCheck[];
   attempts: DraftAttempt[];
   retried: boolean;
+  /** The check codes that sent the first draft back (the one automatic redraft). */
+  redraftedFor: string[];
+}
+
+/**
+ * Problems a redraft can fix: a hard platform or template limit, a brand rule (banned words and
+ * claims, names, topics, contact data), a missing disclosure, a placeholder. A draft with any of
+ * them is sent back to the model once, automatically, with the problems; a second miss is kept
+ * and flagged (and blocks approval). Figures and quotes are not sent back: a model asked to
+ * "fix" a figure tends to invent another one; a person checks them.
+ */
+export const REDRAFT_FIXABLE = ['brand_rule', 'missing_disclosure', 'placeholder'] as const;
+export const redraftFixable = (check: DraftCheck) =>
+  check.hardLimit || (REDRAFT_FIXABLE as readonly string[]).includes(check.code);
+
+function problemsHeading(checks: DraftCheck[]) {
+  const hard = checks.some((c) => c.hardLimit);
+  const rules = checks.some((c) => !c.hardLimit);
+  if (hard && rules) return 'breaks hard limits and the brand rules';
+  return hard ? 'breaks hard limits' : 'breaks the brand rules';
 }
 
 /** What one platform's draft needs, apart from the model. */
-interface DraftJob {
+export interface DraftJob {
   topic: Topic;
   platform: Platform;
   format: PostFormat;
@@ -119,10 +143,13 @@ interface DraftJob {
   previous?: { content: PostContent; templateId: string | null; instruction: string };
 }
 
+export const audienceOf = (kit: BrandKit, topic: Topic): Audience | null =>
+  kit.audiences.find((a) => a.id === topic.audience) ?? null;
+
 /** The problems that sent a draft back, as the model reads them. */
 const feedbackFor = (checks: DraftCheck[]) =>
   checks
-    .filter((c) => c.severity === 'error')
+    .filter(redraftFixable)
     .map((c) => `- ${c.where}: ${c.message}${c.match ? ` ("${c.match}")` : ''}`)
     .join('\n');
 
@@ -132,7 +159,11 @@ const feedbackFor = (checks: DraftCheck[]) =>
  * hard limit (then with the problems as feedback). Throws BudgetRefusedError and permanent
  * errors as they are; returns the last usable draft otherwise.
  */
-async function draftOne(deps: DrafterDeps, model: TextModel, job: DraftJob): Promise<Drafted> {
+export async function draftOne(
+  deps: DrafterDeps,
+  model: TextModel,
+  job: DraftJob,
+): Promise<Drafted> {
   const now = deps.now ?? (() => new Date());
   const templates = templatesFor(deps.kit, job.platform, job.format);
   const context: WritePostContext = {
@@ -140,7 +171,7 @@ async function draftOne(deps: DrafterDeps, model: TextModel, job: DraftJob): Pro
     format: job.format,
     templateIds: templates.map((t) => t.id),
   };
-  const audience = deps.kit.audiences.find((a) => a.id === job.topic.audience) ?? null;
+  const audience = audienceOf(deps.kit, job.topic);
   const system = await loadDraftSystemPrompt(job.platform);
   const user = buildDraftUserMessage({
     brandName: deps.brand.name,
@@ -159,6 +190,7 @@ async function draftOne(deps: DrafterDeps, model: TextModel, job: DraftJob): Pro
   const attempts: DraftAttempt[] = [];
   let messages: Message[] = [{ role: 'user', content: user }];
   let best: Drafted | null = null;
+  let redraftedFor: string[] = [];
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const at = now().toISOString();
@@ -199,15 +231,19 @@ async function draftOne(deps: DrafterDeps, model: TextModel, job: DraftJob): Pro
         signals: job.signals,
       });
       const hard = checks.filter((c) => c.hardLimit);
+      const fixable = checks.filter(redraftFixable);
       attempts.push({ at, error: null, hardLimitViolations: hard.length });
       best = {
         content,
         templateId: content.mediaPlan?.templateId ?? null,
         checks,
+        quality: [],
         attempts,
         retried: attempt > 1,
+        redraftedFor,
       };
-      if (hard.length === 0 || attempt === MAX_ATTEMPTS) return best;
+      if (fixable.length === 0 || attempt === MAX_ATTEMPTS) return best;
+      redraftedFor = [...new Set(fixable.map((c) => c.code))];
       messages = [
         { role: 'user', content: user },
         { role: 'assistant', toolCalls: [call] },
@@ -216,7 +252,7 @@ async function draftOne(deps: DrafterDeps, model: TextModel, job: DraftJob): Pro
           toolCallId: call.id,
           name: WRITE_POST_TOOL,
           content:
-            `Not accepted: the draft breaks hard limits:\n${feedbackFor(checks)}\n` +
+            `Not accepted: the draft ${problemsHeading(fixable)}:\n${feedbackFor(checks)}\n` +
             `Call ${WRITE_POST_TOOL} again with every problem fixed. Do not cut a sentence in ` +
             'half: rewrite it shorter.',
         },
@@ -225,7 +261,7 @@ async function draftOne(deps: DrafterDeps, model: TextModel, job: DraftJob): Pro
       if (error instanceof BudgetRefusedError) throw error;
       attempts.push({ at, error: describe(error), hardLimitViolations: 0 });
       if (isPermanent(error) || attempt === MAX_ATTEMPTS) {
-        if (best) return { ...best, attempts, retried: true };
+        if (best) return { ...best, attempts, retried: true, redraftedFor };
         throw error;
       }
       messages =
@@ -252,7 +288,7 @@ async function draftOne(deps: DrafterDeps, model: TextModel, job: DraftJob): Pro
  * is written, and runs the checks again on the final content: a library item that was itself
  * AI-generated needs the disclosure too.
  */
-async function withLibraryMedia(
+export async function withLibraryMedia(
   deps: DrafterDeps,
   job: DraftJob,
   drafted: Drafted,
@@ -274,7 +310,15 @@ async function withLibraryMedia(
     limits: job.limits,
     signals: job.signals,
   });
-  return { ...drafted, content, checks: [...checks, ...mediaChecks] };
+  const quality = checkQuality({
+    platform: job.platform,
+    format: job.format,
+    content,
+    kit: deps.kit,
+    limits: job.limits,
+    audience: audienceOf(deps.kit, job.topic),
+  });
+  return { ...drafted, content, checks: [...checks, ...mediaChecks], quality };
 }
 
 /** The platforms a topic is drafted for: its own list, or its audience's platforms. */
@@ -297,11 +341,15 @@ function generation(
     attempts: drafted.attempts,
     retried: drafted.retried,
     requestedBy,
+    redraftedFor: drafted.redraftedFor,
   };
 }
 
 /** The model, or why the `draft` step has none. */
-function resolveModel(deps: DrafterDeps): { model: TextModel | null; problem: string | null } {
+export function resolveModel(deps: DrafterDeps): {
+  model: TextModel | null;
+  problem: string | null;
+} {
   try {
     return { model: deps.model(), problem: null };
   } catch (error) {
@@ -309,7 +357,7 @@ function resolveModel(deps: DrafterDeps): { model: TextModel | null; problem: st
   }
 }
 
-async function requireTopic(deps: DrafterDeps, topicId: string): Promise<Topic> {
+export async function requireTopic(deps: DrafterDeps, topicId: string): Promise<Topic> {
   const topic = await getTopic(deps.db, topicId);
   if (!topic || topic.brandId !== deps.brand.id) throw notFound('topic', topicId);
   return topic;
@@ -395,6 +443,7 @@ export async function draftTopic(deps: DrafterDeps, request: DraftTopicRequest):
         templateId: drafted.templateId,
         createdBy: DRAFTER,
         checks: drafted.checks,
+        quality: drafted.quality,
         generation: generation(run, drafted),
       });
       outcomes.push({ platform, status: 'drafted', postId: post.id, reason: null });
@@ -500,6 +549,7 @@ export async function redraftPost(
       createdBy: DRAFTER,
       instruction,
       checks: drafted.checks,
+      quality: drafted.quality,
       generation: generation(run, drafted, requestedBy),
     });
     return finish(
@@ -599,9 +649,8 @@ export async function swapSlotMedia(
         }
       : s,
   );
-  const signals = post.topicId
-    ? await getSignals(db, deps.brand.id, (await requireTopic(deps, post.topicId)).signalIds)
-    : [];
+  const topic = post.topicId ? await requireTopic(deps, post.topicId) : null;
+  const signals = topic ? await getSignals(db, deps.brand.id, topic.signalIds) : [];
   const { content, checks: mediaChecks } = await resolveMediaPlan(db, {
     brandId: deps.brand.id,
     topicId: post.topicId,
@@ -625,6 +674,14 @@ export async function swapSlotMedia(
     createdBy: requestedBy,
     instruction: `Use library item ${item.id} in slot "${slot.slot}"`,
     checks: [...checks, ...mediaChecks],
+    quality: checkQuality({
+      platform: post.platform,
+      format: post.format,
+      content,
+      kit: deps.kit,
+      limits,
+      audience: topic ? audienceOf(deps.kit, topic) : null,
+    }),
   });
   const updated = await getPost(db, post.id);
   if (!updated) throw notFound('post', post.id);

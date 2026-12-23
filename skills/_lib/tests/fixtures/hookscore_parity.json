@@ -1,0 +1,317 @@
+{
+  "note": "Expected hookscore.py results, read by tests/test_hookscore_parity.py and by the server's TypeScript port (apps/server/src/drafts/__tests__/quality.test.ts). Regenerate both sides together when hookscore.py changes.",
+  "hooks": [
+    {
+      "hook": "Hi guys, in this video I want to talk about bikes",
+      "score": 0.0,
+      "verdict": "WEAK",
+      "flags": 2,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 15.0,
+        "STAKES": 20.0,
+        "FRONTLOAD": 0.0,
+        "ADDRESS": 70.0
+      }
+    },
+    {
+      "hook": "Don't oil a dirty chain. Clean it first, it takes two minutes.",
+      "score": 80.2,
+      "verdict": "STRONG",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 75,
+        "STAKES": 70.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 90.0
+      }
+    },
+    {
+      "hook": "Nunca pagues 300 dólares sin pedir el presupuesto por escrito.",
+      "score": 94.8,
+      "verdict": "STRONG",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 100.0,
+        "STAKES": 100.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 90.0
+      }
+    },
+    {
+      "hook": "Pipes by outside walls freeze first. Wrap them before the cold snap.",
+      "score": 35.8,
+      "verdict": "WEAK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 88.0,
+        "SPECIFICITY": 15.0,
+        "STAKES": 70.0,
+        "FRONTLOAD": 40.0,
+        "ADDRESS": 35.0
+      }
+    },
+    {
+      "hook": "Three minutes. That is how long a tyre check takes.",
+      "score": 54.2,
+      "verdict": "OK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 75,
+        "STAKES": 20.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 90.0
+      }
+    },
+    {
+      "hook": "Before you buy a new chain, check this one link.",
+      "score": 52.2,
+      "verdict": "OK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 15.0,
+        "STAKES": 70.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 100.0
+      }
+    },
+    {
+      "hook": "We paid for the same repair twice because nobody wrote the quote down.",
+      "score": 83.0,
+      "verdict": "STRONG",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 88.0,
+        "SPECIFICITY": 100.0,
+        "STAKES": 100.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 70.0
+      }
+    },
+    {
+      "hook": "Keep pipes from freezing",
+      "score": 34.2,
+      "verdict": "WEAK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 80,
+        "SPECIFICITY": 15.0,
+        "STAKES": 20.0,
+        "FRONTLOAD": 30.0,
+        "ADDRESS": 90.0
+      }
+    },
+    {
+      "hook": "Hola gente, hoy les traigo un tip para el invierno",
+      "score": 0.0,
+      "verdict": "WEAK",
+      "flags": 2,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 15.0,
+        "STAKES": 20.0,
+        "FRONTLOAD": 0.0,
+        "ADDRESS": 35.0
+      }
+    },
+    {
+      "hook": "Stop scrolling: this saves you $90 on your next call",
+      "score": 72.0,
+      "verdict": "OK",
+      "flags": 1,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 75,
+        "STAKES": 100.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 100.0
+      }
+    },
+    {
+      "hook": "#winterprep Wrap your pipes tonight",
+      "score": 32.0,
+      "verdict": "WEAK",
+      "flags": 1,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 75,
+        "STAKES": 20.0,
+        "FRONTLOAD": 30.0,
+        "ADDRESS": 100.0
+      }
+    },
+    {
+      "hook": "Your water heater is 12 years old? Check the anode rod 🔧",
+      "score": 36.8,
+      "verdict": "WEAK",
+      "flags": 1,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 75,
+        "STAKES": 20.0,
+        "FRONTLOAD": 70.0,
+        "ADDRESS": 100.0
+      }
+    },
+    {
+      "hook": "In today's fast-paced world, plumbing matters more than ever.",
+      "score": 20.4,
+      "verdict": "WEAK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 15.0,
+        "STAKES": 20.0,
+        "FRONTLOAD": 0.0,
+        "ADDRESS": 35.0
+      }
+    },
+    {
+      "hook": "Acme Plumbing fixed 1.200 leaks in Springfield last winter.",
+      "score": 50.6,
+      "verdict": "OK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 100.0,
+        "STAKES": 20.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 35.0
+      }
+    },
+    {
+      "hook": "El error que todos cometen con el calefón: no purgarlo nunca.",
+      "score": 48.0,
+      "verdict": "WEAK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 15.0,
+        "STAKES": 100.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 35.0
+      }
+    },
+    {
+      "hook": "Revisá la llave de paso antes de irte de vacaciones.",
+      "score": 47.4,
+      "verdict": "WEAK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 15.0,
+        "STAKES": 70.0,
+        "FRONTLOAD": 70.0,
+        "ADDRESS": 90.0
+      }
+    },
+    {
+      "hook": "A leaking tap wastes 20 litres a day, and you pay for every one.",
+      "score": 76.5,
+      "verdict": "STRONG",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 89,
+        "SPECIFICITY": 75,
+        "STAKES": 70.0,
+        "FRONTLOAD": 70.0,
+        "ADDRESS": 100.0
+      }
+    },
+    {
+      "hook": "Today I'm going to show you three things about drains that nobody really tells you.",
+      "score": 46.7,
+      "verdict": "WEAK",
+      "flags": 1,
+      "checks": {
+        "LENGTH": 66,
+        "SPECIFICITY": 75,
+        "STAKES": 100.0,
+        "FRONTLOAD": 40.0,
+        "ADDRESS": 100.0
+      }
+    },
+    {
+      "hook": "¿Sabías que un goteo cuesta $5.000 por mes?",
+      "score": 59.0,
+      "verdict": "OK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 100.0,
+        "STAKES": 100.0,
+        "FRONTLOAD": 40.0,
+        "ADDRESS": 35.0
+      }
+    },
+    {
+      "hook": "Winter tips",
+      "score": 22.8,
+      "verdict": "WEAK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 40,
+        "SPECIFICITY": 15.0,
+        "STAKES": 20.0,
+        "FRONTLOAD": 30.0,
+        "ADDRESS": 35.0
+      }
+    },
+    {
+      "hook": "",
+      "score": 8.4,
+      "verdict": "WEAK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 0.0,
+        "SPECIFICITY": 15.0,
+        "STAKES": 20.0,
+        "FRONTLOAD": 0.0,
+        "ADDRESS": 35.0
+      }
+    },
+    {
+      "hook": "Mira esto: 3 señales de que tu termotanque está por fallar",
+      "score": 55.4,
+      "verdict": "OK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 75,
+        "STAKES": 20.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 100.0
+      }
+    },
+    {
+      "hook": "Nobody tells you the first invoice is the one clients remember.",
+      "score": 81.4,
+      "verdict": "STRONG",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 75,
+        "STAKES": 70.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 100.0
+      }
+    },
+    {
+      "hook": "It was 8:40, the basement was flooding and Señor García called.",
+      "score": 50.6,
+      "verdict": "OK",
+      "flags": 0,
+      "checks": {
+        "LENGTH": 100.0,
+        "SPECIFICITY": 100.0,
+        "STAKES": 20.0,
+        "FRONTLOAD": 100.0,
+        "ADDRESS": 35.0
+      }
+    }
+  ]
+}

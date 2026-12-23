@@ -42,7 +42,7 @@ const timeZone = z
 const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
-const envSchema = z.object({
+export const envSchema = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   PORT: z.coerce.number().int().positive().default(3000),
   /**
@@ -66,11 +66,20 @@ const envSchema = z.object({
    */
   RENDER_SWEEP_CRON: z.string().default('* * * * *'),
   /**
+   * How often the worker asks the `check` step's model to score new draft versions (cron, in
+   * PLAN_TIMEZONE; issue #10). Every minute by default; each version is scored once. Without a
+   * `check` model the versions get an info note and no call is made.
+   */
+  REVIEW_SWEEP_CRON: z.string().default('* * * * *'),
+  /**
    * The voice id or name the `voice` step reads video scripts with (the provider's own id, e.g.
    * an ElevenLabs voice id). Without it, videos get captions only.
    */
   RENDER_VOICE_ID: optional(z.string().trim().min(1).max(200)),
-  /** Time zone of WEEKLY_PLAN_CRON and of the sources schedule. Weeks still start Monday 00:00 UTC. */
+  /**
+   * Time zone of WEEKLY_PLAN_CRON and of the sources schedule, and the brand's time zone in the
+   * calendar (days, schedule times). Weeks still start Monday 00:00 UTC.
+   */
   PLAN_TIMEZONE: timeZone.default('UTC'),
   /** Which model serves each step (see models.example.yaml). Relative to the repository root. */
   MODELS_CONFIG: z.string().trim().min(1).default('models.yaml'),

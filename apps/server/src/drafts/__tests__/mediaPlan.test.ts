@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { BrandKit, PostDetail } from '@social-autopilot/core';
-import { describeWithDb, useTestDatabase } from '../../__tests__/helpers/db.js';
+import { describeWithDb, markRendered, useTestDatabase } from '../../__tests__/helpers/db.js';
 import { need, stubModel, toolCallResult } from '../../__tests__/helpers/llm.js';
 import { libraryItem } from '../../media/__tests__/fixtures.js';
 import { loadExampleKit } from '../../planner/__tests__/fixtures.js';
@@ -197,6 +197,7 @@ describeWithDb('drafting with the media library', () => {
     });
     const [drafted] = await listPostsForTopics(db, [topic.id]);
     const postId = need(drafted).id;
+    await markRendered(db, need(drafted?.versions[0]).id);
     await approveVersion(db, {
       postVersionId: need(drafted?.versions[0]).id,
       approver: 'ana@example.com',

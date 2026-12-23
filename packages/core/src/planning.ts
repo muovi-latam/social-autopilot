@@ -106,6 +106,8 @@ export const brandInfoSchema = z.object({
   audiences: z.array(
     z.object({ id: z.string(), description: z.string(), platforms: z.array(platformSchema) }),
   ),
+  /** The brand's time zone (IANA): the calendar shows and schedules in it. */
+  timezone: z.string().optional(),
 });
 export type BrandInfo = z.infer<typeof brandInfoSchema>;
 

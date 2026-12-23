@@ -74,7 +74,7 @@ export function App() {
       {page === 'topics' && <TopicsPage brand={brand} onSpend={refreshBudget} />}
       {page === 'drafts' && <DraftsPage onSpend={refreshBudget} />}
       {page === 'library' && <LibraryPage />}
-      {page === 'calendar' && <CalendarPage />}
+      {page === 'calendar' && <CalendarPage brand={brand} onSpend={refreshBudget} />}
     </>
   );
 }

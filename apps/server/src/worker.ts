@@ -4,6 +4,7 @@ import { createDatabase } from './db/database.js';
 import { COLLECT_SOURCES_QUEUE, runCollectSources } from './jobs/collectSources.js';
 import { DRAFT_APPROVED_QUEUE, runDraftApproved } from './jobs/draftApproved.js';
 import { RENDER_POSTS_QUEUE, runRenderPosts } from './jobs/renderPosts.js';
+import { REVIEW_VERSIONS_QUEUE, runReviewVersions } from './jobs/reviewVersions.js';
 import { WEEKLY_PLAN_QUEUE, runWeeklyPlan } from './jobs/weeklyPlan.js';
 import { createRuntime } from './runtime.js';
 
@@ -40,11 +41,18 @@ await boss.work(RENDER_POSTS_QUEUE, async () => {
   await runRenderPosts(runtime);
 });
 
+await boss.createQueue(REVIEW_VERSIONS_QUEUE);
+await boss.schedule(REVIEW_VERSIONS_QUEUE, config.REVIEW_SWEEP_CRON, null, { tz });
+await boss.work(REVIEW_VERSIONS_QUEUE, async () => {
+  await runReviewVersions(runtime);
+});
+
 console.log(
   `worker started (${tz}): ${COLLECT_SOURCES_QUEUE} at "${runtime.sources.cron}", ` +
     `${WEEKLY_PLAN_QUEUE} at "${config.WEEKLY_PLAN_CRON}", ` +
     `${DRAFT_APPROVED_QUEUE} at "${config.DRAFT_SWEEP_CRON}", ` +
-    `${RENDER_POSTS_QUEUE} at "${config.RENDER_SWEEP_CRON}"`,
+    `${RENDER_POSTS_QUEUE} at "${config.RENDER_SWEEP_CRON}", ` +
+    `${REVIEW_VERSIONS_QUEUE} at "${config.REVIEW_SWEEP_CRON}"`,
 );
 
 const shutdown = async () => {

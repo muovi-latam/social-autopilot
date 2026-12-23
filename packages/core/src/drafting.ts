@@ -109,8 +109,9 @@ export const draftCheckSchema = z.object({
   /** The library item a `library_suggestion` points to. */
   mediaId: uuid.optional(),
   /**
-   * A verified platform limit or the template's limit is broken. The drafter asks the model
-   * once more with the problems; a second miss is kept and flagged, never trimmed.
+   * A verified platform limit or the template's limit is broken. It blocks approval; the drafter
+   * asks the model once more with the problems, and a second miss is kept and flagged, never
+   * trimmed.
    */
   hardLimit: z.boolean().default(false),
 });
@@ -138,6 +139,11 @@ export const draftGenerationSchema = z.object({
   retried: z.boolean(),
   /** Who asked for a redraft, when this version is one. */
   requestedBy: z.string().nullable().default(null),
+  /**
+   * The check codes that sent the first draft back for its one automatic redraft (hard limits,
+   * brand rules, a missing disclosure, a placeholder); empty when there was none.
+   */
+  redraftedFor: z.array(z.string()).default([]),
 });
 export type DraftGeneration = z.infer<typeof draftGenerationSchema>;
 

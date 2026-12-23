@@ -1,4 +1,15 @@
 import type {
+  ApprovalResponse,
+  ApproveBody,
+  CalendarResponse,
+  EditContentBody,
+  Platform,
+  Proposal,
+  ProposalAcceptResponse,
+  ProposalRequestBody,
+  ProposalResponse,
+  RejectBody,
+  VersionCheck,
   MediaItem,
   MediaListQuery,
   MediaListResponse,
@@ -22,6 +33,13 @@ import type {
   UpdateTopicInput,
 } from '@social-autopilot/core';
 import {
+  approvalResponseSchema,
+  blockedResponseSchema,
+  calendarResponseSchema,
+  proposalAcceptResponseSchema,
+  proposalListResponseSchema,
+  proposalResponseSchema,
+  proposalSchema,
   mediaItemSchema,
   mediaListResponseSchema,
   postDetailSchema,
@@ -44,6 +62,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The parsed error body, for errors that carry more than a message. */
+    readonly body: unknown = null,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -63,7 +83,7 @@ async function request(path: string, init: RequestInit = {}): Promise<unknown> {
       body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
         ? body.error
         : `${init.method ?? 'GET'} ${path} failed with ${response.status}`;
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, body);
   }
   return body;
 }
@@ -187,4 +207,92 @@ export async function requestRender(postId: string, requestedBy: string): Promis
   return renderResponseSchema.parse(
     await request(`/posts/${postId}/render`, json('POST', { requestedBy })),
   ).render;
+}
+
+// --- Calendar, approvals and edits (issue #11) ---------------------------------------
+
+/** A refused approval (409 `blocked`): the checks that stand in the way. */
+export class BlockedError extends ApiError {
+  constructor(
+    message: string,
+    readonly blocking: VersionCheck[],
+  ) {
+    super(409, message);
+    this.name = 'BlockedError';
+  }
+}
+
+export async function fetchCalendar(
+  query: { from: string; to: string; platform?: Platform | undefined },
+  signal?: AbortSignal,
+): Promise<CalendarResponse> {
+  const params = new URLSearchParams({ from: query.from, to: query.to });
+  if (query.platform) params.set('platform', query.platform);
+  return calendarResponseSchema.parse(await request(`/calendar?${params}`, { signal }));
+}
+
+export async function fetchPost(postId: string, signal?: AbortSignal): Promise<PostDetail> {
+  return postDetailSchema.parse(await request(`/posts/${postId}`, { signal }));
+}
+
+export async function approvePost(postId: string, body: ApproveBody): Promise<ApprovalResponse> {
+  try {
+    return approvalResponseSchema.parse(
+      await request(`/posts/${postId}/approve`, json('POST', body)),
+    );
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409 && error.body) {
+      const blocked = blockedResponseSchema.safeParse(error.body);
+      if (blocked.success) throw new BlockedError(blocked.data.error, blocked.data.blocking);
+    }
+    throw error;
+  }
+}
+
+export async function rejectPost(postId: string, body: RejectBody): Promise<ApprovalResponse> {
+  return approvalResponseSchema.parse(await request(`/posts/${postId}/reject`, json('POST', body)));
+}
+
+const postOf = (body: unknown) => postDetailSchema.parse((body as { post: unknown }).post);
+
+export async function schedulePost(postId: string, at: string): Promise<PostDetail> {
+  return postOf(await request(`/posts/${postId}/schedule`, json('POST', { at })));
+}
+
+export async function unschedulePost(postId: string): Promise<PostDetail> {
+  return postOf(await request(`/posts/${postId}/unschedule`, json('POST', {})));
+}
+
+export async function editPostContent(postId: string, body: EditContentBody): Promise<PostDetail> {
+  return postOf(await request(`/posts/${postId}/content`, json('PATCH', body)));
+}
+
+export async function requestProposal(
+  postId: string,
+  body: ProposalRequestBody,
+): Promise<ProposalResponse> {
+  return proposalResponseSchema.parse(
+    await request(`/posts/${postId}/proposals`, json('POST', body)),
+  );
+}
+
+export async function fetchProposals(postId: string, signal?: AbortSignal): Promise<Proposal[]> {
+  return proposalListResponseSchema.parse(await request(`/posts/${postId}/proposals`, { signal }))
+    .proposals;
+}
+
+export async function acceptProposal(
+  proposalId: string,
+  by: string,
+): Promise<ProposalAcceptResponse> {
+  return proposalAcceptResponseSchema.parse(
+    await request(`/proposals/${proposalId}/accept`, json('POST', { by })),
+  );
+}
+
+export async function discardProposal(proposalId: string, by: string): Promise<Proposal> {
+  const body = (await request(`/proposals/${proposalId}/discard`, json('POST', { by }))) as {
+    proposal: unknown;
+  };
+  return proposalSchema.parse(body.proposal);
 }

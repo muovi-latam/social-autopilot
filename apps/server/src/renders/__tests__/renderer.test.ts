@@ -685,49 +685,55 @@ describeWithDb('render worker', () => {
     expect(noName.statusCode).toBe(400);
   });
 
-  it.skipIf(!ffmpeg)('renders a real short video with a voice track (ffmpeg)', async () => {
-    const { db, media, budget, renderer, post, latestRender, brandId } = await setup();
-    const { item } = await media.upload(brandId, await png(540, 960, '#335577'), {
-      uploadedBy: 'ana@example.com',
-      alt: 'A boiler',
-    });
-    const voice = stubVoice(budget);
-    const created = await post({
-      text: 'Is your boiler louder than last winter?',
-      media: [],
-      script: [
-        { say: 'Is your boiler louder than last winter?', onScreen: 'Noisy boiler?' },
-        { say: 'Bleed the radiators first.', onScreen: null },
-      ],
-      mediaPlan: {
-        templateId: 'short-video',
-        slots: [
-          {
-            slot: 'beat-1',
-            source: 'library',
-            query: 'boiler',
-            prompt: null,
-            alt: 'A boiler',
-            resolved: {
-              mediaId: item.id,
-              kind: 'image',
-              source: 'own',
-              score: 0.8,
-              chosenBy: 'drafter',
-            },
-          },
+  it.skipIf(!ffmpeg)(
+    'renders a real short video with a voice track (ffmpeg)',
+    async () => {
+      const { db, media, budget, renderer, post, latestRender, brandId } = await setup();
+      const { item } = await media.upload(brandId, await png(540, 960, '#335577'), {
+        uploadedBy: 'ana@example.com',
+        alt: 'A boiler',
+      });
+      const voice = stubVoice(budget);
+      const created = await post({
+        text: 'Is your boiler louder than last winter?',
+        media: [],
+        script: [
+          { say: 'Is your boiler louder than last winter?', onScreen: 'Noisy boiler?' },
+          { say: 'Bleed the radiators first.', onScreen: null },
         ],
-      },
-    });
-    await renderer({ voice: voice.model }, { voiceId: 'narrator-1' }).sweep();
-    const set = await latestRender(created.id);
-    expect(set).toMatchObject({ status: 'done', voice: true, aiBadge: false });
-    expect(voice.calls).toEqual([
-      'Is your boiler louder than last winter? Bleed the radiators first.',
-    ]);
-    const file = must(set.files[0]);
-    expect(file).toMatchObject({ kind: 'video', mime: 'video/mp4', width: 1080, height: 1920 });
-    expect(file.durationSeconds).toBeGreaterThan(2);
-    expect(await costRows(db)).toHaveLength(1);
-  });
+        mediaPlan: {
+          templateId: 'short-video',
+          slots: [
+            {
+              slot: 'beat-1',
+              source: 'library',
+              query: 'boiler',
+              prompt: null,
+              alt: 'A boiler',
+              resolved: {
+                mediaId: item.id,
+                kind: 'image',
+                source: 'own',
+                score: 0.8,
+                chosenBy: 'drafter',
+              },
+            },
+          ],
+        },
+      });
+      await renderer({ voice: voice.model }, { voiceId: 'narrator-1' }).sweep();
+      const set = await latestRender(created.id);
+      expect(set).toMatchObject({ status: 'done', voice: true, aiBadge: false });
+      expect(voice.calls).toEqual([
+        'Is your boiler louder than last winter? Bleed the radiators first.',
+      ]);
+      const file = must(set.files[0]);
+      expect(file).toMatchObject({ kind: 'video', mime: 'video/mp4', width: 1080, height: 1920 });
+      expect(file.durationSeconds).toBeGreaterThan(2);
+      expect(await costRows(db)).toHaveLength(1);
+      // A real 1080x1920 encode: seconds alone, longer under a full parallel suite, so the
+      // default 5 s timeout made it flaky.
+    },
+    60_000,
+  );
 });

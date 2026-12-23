@@ -6,7 +6,8 @@ The whole system in one page. The detailed design is in [design.md](design.md); 
 - Once a week (Thursday by default): sources collect signals; the planner proposes 7–9 topics for next week, each citing its signals.
 - You approve topics in the web app; only approved topics get drafted.
 - Drafts: one text per platform, visuals rendered from your templates, costs shown before image/video generation.
-- Checks run on every draft (rules, facts, quality, similarity to competitors); failures are redrafted or flagged.
+- Checks run on every draft (rules, facts, quality, similarity to competitors); what a redraft can fix is redrafted once, the rest is flagged. Each version gets a quality score from 0 to 100, from its checks only.
+- On the calendar (month or week, in the brand's time zone) you approve each post with your name, schedule it or drag it to another day, and edit it by hand or by instruction (the model proposes, you accept or discard the diff).
 - You approve each post; the worker publishes at its time, or gives you file + text for manual platforms.
 - Results (reach, saves, comments) come back and weigh next week's plan.
 
@@ -61,6 +62,7 @@ The whole system in one page. The detailed design is in [design.md](design.md); 
 
 ## Safety that never switches off
 - A person approves topics and posts; approval lives in the database and can't be disabled by config.
+- Approval is refused while a blocking check stands: platform limits, banned words and claims, forbidden contact data, a missing disclosure, a placeholder, a failed or missing render, people without consent, or a figure or quote nobody checked. A person checks each figure for that version; the check is recorded with their name.
 - No invented figures or quotes; AI media labelled; no personal data in prompts or posts; kill switches per step.
 
 ## Decisions so far

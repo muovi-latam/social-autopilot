@@ -7,4 +7,8 @@ export * from './week.js';
 export * from './planning.js';
 export * from './draftsApi.js';
 export * from './rendering.js';
+export * from './review.js';
+export * from './calendarApi.js';
+export * from './diff.js';
+export * from './zoned.js';
 export * from './brandKit/index.js';
