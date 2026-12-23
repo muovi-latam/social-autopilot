@@ -5,6 +5,7 @@ COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/sources/package.json packages/sources/
 COPY packages/llm/package.json packages/llm/
+COPY packages/render/package.json packages/render/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 RUN npm ci
@@ -14,16 +15,22 @@ RUN npm run build
 
 FROM node:22-alpine AS server
 ENV NODE_ENV=production
+# Video rendering (packages/render) runs the ffmpeg binary: H.264 (libx264) and AAC. About 51 MB.
+RUN apk add --no-cache ffmpeg
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/sources/package.json packages/sources/
 COPY packages/llm/package.json packages/llm/
+COPY packages/render/package.json packages/render/
 COPY apps/server/package.json apps/server/
 RUN npm ci --omit=dev --workspace apps/server --include-workspace-root=false
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/packages/sources/dist packages/sources/dist
 COPY --from=build /app/packages/llm/dist packages/llm/dist
+COPY --from=build /app/packages/render/dist packages/render/dist
+# The bundled fonts (SIL OFL 1.1, licences alongside): rendering reads no system font.
+COPY packages/render/fonts packages/render/fonts
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY apps/server/prompts apps/server/prompts
 # Platform limits: the drafter reads the same file as the skills' linter.

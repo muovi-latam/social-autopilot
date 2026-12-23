@@ -1,0 +1,50 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`example templates, fictional Acme Plumbing content > single-headline on every platform it declares 1`] = `
+{
+  "facebook": {
+    "png": "67e5897ba1d4edf5",
+    "svg": "695b2056d497c6cf",
+  },
+  "instagram": {
+    "png": "67e5897ba1d4edf5",
+    "svg": "695b2056d497c6cf",
+  },
+  "linkedin": {
+    "png": "818af1fb081167b5",
+    "svg": "1d8d4db68a40b10c",
+  },
+  "x": {
+    "png": "db88cddf00abd73a",
+    "svg": "b42bab4cb8e8673b",
+  },
+}
+`;
+
+exports[`example templates, fictional Acme Plumbing content > single-headline with a photo and its focal point 1`] = `
+{
+  "png": "b13e86d7e7501804",
+  "svg": "d5b31ad1e6ff988c",
+}
+`;
+
+exports[`example templates, fictional Acme Plumbing content > tips-carousel, four slides 1`] = `
+[
+  {
+    "png": "8594f1dd905c84a7",
+    "svg": "5b701f4d798dcade",
+  },
+  {
+    "png": "6509770dd3f449f0",
+    "svg": "2032e613ede1d447",
+  },
+  {
+    "png": "d0d2f76440ee7bbf",
+    "svg": "8ae6d1caeb6e2e0a",
+  },
+  {
+    "png": "da096238c773e42c",
+    "svg": "96e0c4420509431f",
+  },
+]
+`;

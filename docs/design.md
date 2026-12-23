@@ -74,7 +74,7 @@ Proposed, open for discussion:
 - **Postgres** for posts, versions, signals, costs and results.
 - **A web app** for the calendar, topic and post approval, editing and the budget.
 - **A worker** for scheduled collection, planning and publishing.
-- **Rendering** of images and video from templates on the server, so nothing depends on a browser tab being open.
+- **Rendering** of images and video from templates on the server, so nothing depends on a browser tab being open (`packages/render`, engine chosen in §8).
 - **Docker Compose** for self-hosting; one-click templates for common hosts later.
 
 ## 7. Safety
@@ -84,9 +84,33 @@ Proposed, open for discussion:
 - No personal data leaves your database; signals are aggregates.
 - Every published post keeps its version history, the signals it came from and who approved it.
 
+## 8. Rendering engine (decided)
+
+Images and carousels render with **Satori + resvg**: the template becomes a flexbox tree, Satori (JavaScript) lays it out and turns every glyph into an SVG path, resvg (Rust, prebuilt binaries) rasterises the SVG to PNG. Short videos are assembled by the **`ffmpeg` binary**, called with a fixed argument array (never a shell string) on files the renderer itself wrote.
+
+Compared on 2026-12-23, on a 1080×1350 text-heavy slide (accented Spanish headline, body, a Hebrew line; Apple M-series, Node 26; Docker sizes on `node:22-alpine`, uncompressed):
+
+| | Satori + resvg | Chromium via Playwright | Skia (`@napi-rs/canvas`) |
+|---|---|---|---|
+| Layout | Flexbox; line breaks decided by our own measuring, so auto-fit and overflow are exact | Full CSS | None: every position computed by hand |
+| Accents, emoji | Yes; emoji from the bundled monochrome Noto Emoji | Yes, colour emoji with a system font | Yes, but falls back to system fonts for missing glyphs |
+| RTL | Basic: bidi order within a line is right, alignment set by the renderer; no Arabic font bundled (reported as missing glyphs) | Full | Yes with `direction: rtl` (Hebrew checked) |
+| Determinism | Byte-identical PNGs on macOS arm64 and on Alpine Linux arm64 and x64 (same hash; x64 under emulation); no system fonts read | Same machine only; depends on system fonts and GPU flags | Same machine only: a missing glyph fell back to a system serif font in the test |
+| First render (cold) | 0.64 s import + 0.10 s | 0.51 s browser launch + 0.28 s | 1.15 s import + 0.09 s |
+| Warm render | 27 ms | 21 ms | 27 ms |
+| Image size | npm packages about 45 MB, no system libraries | +371 MB (`chromium` + `font-noto` from apk), plus a browser process per worker | About 28 MB native binary |
+| Licences | MPL-2.0 (Satori, resvg-js); MIT (opentype.js) | Apache-2.0 (Playwright), BSD (Chromium) | MIT |
+| Maintenance | Vercel (Satori), the resvg project; both active | Microsoft, Google | One maintainer, active |
+
+Why Satori + resvg: the same input gives the same bytes on every machine, so the tests snapshot PNG hashes instead of pixel diffs with a tolerance; it adds no system dependency and a fraction of Chromium's size and memory; and a social template needs flex boxes, wrapping and auto-fit, not full CSS. What it costs: no colour emoji (the bundled emoji font is monochrome, drawn in the text colour), no complex-script shaping beyond what Satori does (Hebrew works with the bundled Noto Sans Hebrew; Arabic needs a brand font and is otherwise reported), and no CSS beyond Satori's subset. Each of these shows up in the render report rather than as a silent wrong render.
+
+Video: `ffmpeg` from the distribution (Alpine `apk add ffmpeg`, about 51 MB) encodes H.264 and AAC; each beat is a still with a slow zoom (or a clip), with transparent caption and card overlays rendered by Satori and timed in the filter graph; voice, or silence, is padded or cut to the beats' length.
+
+The rules every render follows: content is plain text, never HTML; the AI badge is drawn whenever a picture or clip is generated and cannot be turned off; text that does not fit at the template's minimum size is cut with "…" and reported, never clipped silently; the report also carries pictures enlarged beyond 1.5×, WCAG contrast of every text slot against the pixels behind it, missing pictures and characters no font has.
+
 ## Open decisions
 
-1. Server-side rendering engine for images and video.
+1. ~~Server-side rendering engine for images and video.~~ Decided: Satori + resvg for images, `ffmpeg` for video (§8).
 2. First news and trends providers.
 3. How results (reach, engagement) are fetched per platform and how they weigh in planning.
 4. Multi-brand support in v1 or later.
