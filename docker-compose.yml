@@ -47,6 +47,17 @@ services:
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_PATH_STYLE: ${S3_PATH_STYLE:-true}
       S3_PREFIX: ${S3_PREFIX:-}
+      # Publishing (off until PUBLISHING_ENABLED=true). TOKEN_ENCRYPTION_KEY, META_APP_SECRET and
+      # MEDIA_URL_SECRET are secrets: put them in .env, not here.
+      PUBLISHING_ENABLED: ${PUBLISHING_ENABLED:-false}
+      PUBLISHING_DISABLED_PLATFORMS: ${PUBLISHING_DISABLED_PLATFORMS:-}
+      PUBLISH_SWEEP_CRON: ${PUBLISH_SWEEP_CRON:-* * * * *}
+      PUBLISH_MAX_ATTEMPTS: ${PUBLISH_MAX_ATTEMPTS:-5}
+      TOKEN_HEALTH_CRON: ${TOKEN_HEALTH_CRON:-0 7 * * *}
+      META_APP_ID: ${META_APP_ID:-}
+      META_REDIRECT_URI: ${META_REDIRECT_URI:-}
+      META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v27.0}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
     depends_on:
       postgres: { condition: service_healthy }
 

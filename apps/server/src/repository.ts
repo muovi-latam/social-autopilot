@@ -33,6 +33,7 @@ import {
   listProposals,
   notFound,
   rejectVersion,
+  retryPublication,
   schedulePost,
   unschedulePost,
 } from './store/index.js';
@@ -46,7 +47,15 @@ type RuntimeView = Pick<
   Partial<
     Pick<
       Runtime,
-      'media' | 'swapSlot' | 'renderer' | 'edit' | 'propose' | 'acceptProposal' | 'discardProposal'
+      | 'media'
+      | 'swapSlot'
+      | 'renderer'
+      | 'edit'
+      | 'propose'
+      | 'acceptProposal'
+      | 'discardProposal'
+      | 'connections'
+      | 'openSigned'
     >
   >;
 
@@ -54,7 +63,7 @@ export function createRepository(
   db: Kysely<Database>,
   policy: BudgetPolicy,
   runtime: RuntimeView,
-  options: { timeZone?: string } = {},
+  options: { timeZone?: string; secureCookie?: boolean; webPath?: string } = {},
 ): AppDeps {
   const timeZone = options.timeZone ?? 'UTC';
   const { brand, kit } = runtime.brand;
@@ -74,8 +83,37 @@ export function createRepository(
     if (brandId !== brand.id) throw notFound('loaded brand', brandId);
   };
 
-  const { media, swapSlot, renderer, edit, propose, acceptProposal, discardProposal } = runtime;
+  const {
+    media,
+    swapSlot,
+    renderer,
+    edit,
+    propose,
+    acceptProposal,
+    discardProposal,
+    connections,
+    openSigned,
+  } = runtime;
   return {
+    ...(connections && openSigned
+      ? {
+          publishing: {
+            connections,
+            secureCookie: options.secureCookie ?? false,
+            webPath: options.webPath ?? '/',
+            async listPublications(postId) {
+              const post = await getPost(db, postId);
+              return post && post.brandId === brand.id ? post.publications : null;
+            },
+            async retry(postId, by) {
+              const post = await getPost(db, postId);
+              if (!post || post.brandId !== brand.id) throw notFound('post', postId);
+              await retryPublication(db, { postId, by });
+            },
+            openSigned,
+          },
+        }
+      : {}),
     ...(edit && propose && acceptProposal && discardProposal
       ? {
           calendar: {

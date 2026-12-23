@@ -19,7 +19,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "npm run test --workspaces --if-present",
-    "db:migrate": "npm run db:migrate --workspace apps/server"
+    "db:migrate": "npm run db:migrate --workspace apps/server",
+    "tokens:rotate": "npm run tokens:rotate --workspace apps/server"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

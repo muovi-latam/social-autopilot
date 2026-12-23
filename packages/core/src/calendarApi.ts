@@ -7,6 +7,7 @@ import {
   postDetailSchema,
   scriptBeatSchema,
 } from './records.js';
+import { publicationSchema } from './publishing.js';
 import { qualityCheckSchema, versionCheckSchema } from './review.js';
 
 /**
@@ -56,6 +57,11 @@ export const calendarEntrySchema = z.object({
   qualityScore: z.number().int().min(0).max(100).nullable(),
   /** How many checks block approval of the latest version. */
   blockingCount: z.number().int().nonnegative(),
+  /** The post's newest publication (issue #12): its status, link or error. */
+  publication: publicationSchema
+    .pick({ id: true, status: true, permalink: true, error: true, mode: true })
+    .nullable()
+    .default(null),
 });
 export type CalendarEntry = z.infer<typeof calendarEntrySchema>;
 

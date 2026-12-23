@@ -2,7 +2,7 @@
 
 A self-hosted system that plans, drafts and publishes a business's social media every week, from what is actually happening in that business and its market.
 
-> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters, the weekly planner with topic approval, drafting (one post per platform, with the deterministic checks), the media library (your own photos first, tagged, with consent) and rendering (images, carousels and short videos from the brand's templates, with generated pictures and clips where the plan asks for them), the checks with a quality score and the approval gate, and the calendar (approve, schedule, edit by hand or by instruction) are in place; publishing is not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
+> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters, the weekly planner with topic approval, drafting (one post per platform, with the deterministic checks), the media library (your own photos first, tagged, with consent) and rendering (images, carousels and short videos from the brand's templates, with generated pictures and clips where the plan asks for them), the checks with a quality score and the approval gate, the calendar (approve, schedule, edit by hand or by instruction), platform connections (encrypted tokens, health checks) and publishing to Instagram and Facebook through the Graph API (off until you turn it on) are in place; the other platforms are posted by hand for now. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
 
 ## What it does
 
@@ -80,6 +80,7 @@ The server and the worker read `.env` from the repository root; the web app prox
 | `npm run lint` | ESLint and Prettier check |
 | `npm run test` | Vitest, every workspace |
 | `npm run db:migrate` | Applies pending migrations to `DATABASE_URL` |
+| `npm run tokens:rotate` | Re-encrypts stored platform tokens with the current `TOKEN_ENCRYPTION_KEY` (see [Connections](#connections)) |
 
 The database tests run against a real Postgres named by `TEST_DATABASE_URL`; each test file creates its own schema, applies the migrations and drops it at the end. Without the variable they are skipped with a warning. Use a throwaway database:
 
@@ -111,6 +112,32 @@ Every AI and paid data call is logged in `cost_entries` with its provider, model
 7. **Redraft.** On the Drafts page a person reads the drafts of each topic side by side and asks for a new version in plain words ("make the hook shorter"). The instruction is stored on the new version, and a new version sends an approved post back to draft.
 8. **Render.** Every new version with a template is queued for rendering (a database trigger, so a redraft or a photo swap renders again), and the worker renders it within a minute (`RENDER_SWEEP_CRON`). See below.
 9. **Review and schedule.** On the Calendar page (month or week, in the brand's time zone, `PLAN_TIMEZONE`) a person opens a post, reads every check of its latest version with the quality score, ticks the figures they checked, and approves or rejects it with their name. An approved post is scheduled with the time picker, or dragged to another day (Alt + arrow keys from the keyboard). A post can be edited by hand there, or changed by instruction: the model returns a proposal shown as a diff, and nothing changes until the person accepts it.
+
+10. **Publish.** A scheduled post goes out at its time: by hand (the default, for every platform), or through the platform's API for Instagram and Facebook once the brand connected its Meta account and switched the platform to API mode. See [Publishing](#publishing).
+
+### Connections
+
+On the Connections page each platform is in **manual** mode (the default: approved posts wait for a person to post them) or **API** mode. Only Instagram and Facebook have an API mode for now; the others say "manual only for now" and link to [issue #23](https://github.com/muovi-latam/social-autopilot/issues/23).
+
+- **Connect Meta** with Facebook Login: the server starts an authorization-code login with a random `state` stored only as a hash, bound to the browser by an HttpOnly cookie, with PKCE (S256) and a `nonce`. Facebook sends the person back to `META_REDIRECT_URI`; a `state` that matches no login started from that browser in the last 15 minutes is refused. The code is exchanged for a long-lived user token, the Pages the person manages are listed with their linked Instagram professional account, the person picks one, and the server stores that Page's access token. The user token is kept encrypted only until the Page is picked, then deleted.
+- **Or paste a Page token** (a long-lived one, such as a business system user's): it is checked with Meta's `debug_token` first (valid, a Page token) and refused otherwise.
+- **Tokens** are encrypted at rest with AES-256-GCM under `TOKEN_ENCRYPTION_KEY` (32 random bytes, base64: `openssl rand -base64 32`), bound to their row, and stored with the id of their key. No API route returns a token, the logs redact known token shapes and fields (and request URLs), and error messages never carry one. To rotate the key: put the new key in `TOKEN_ENCRYPTION_KEY`, the old one in `TOKEN_ENCRYPTION_OLD_KEYS`, run `npm run tokens:rotate`, then drop the old key.
+- **Health**: the granted permissions, the expiry, the last successful call and the last error. The worker checks the token with `debug_token` daily (`TOKEN_HEALTH_CRON`) and warns 14 and 3 days before it expires and when it was revoked, on the Connections page and above the calendar. A Page token taken from a long-lived user token does not expire, but a password change or a removed permission revokes it.
+- **Disconnect** deletes the stored token; Instagram and Facebook go back to manual mode.
+
+### Publishing
+
+Publishing through the API is **off** until `PUBLISHING_ENABLED=true`. Every minute (`PUBLISH_SWEEP_CRON`) the worker picks scheduled posts whose time has come, in API mode, whose platform is connected and healthy, and publishes each once:
+
+1. **Checks again** right before anything is sent: the post's latest version is the one approved, no blocking check stands (the database's `version_blocking_reasons`), its render is done with files, the connection is healthy. Any of these failing makes the post **failed** with the reason, never published.
+2. **Kill switches**: `PUBLISHING_ENABLED`, `PUBLISHING_DISABLED_PLATFORMS`, a pause for the whole brand and a pause per platform on the Connections page. A paused or switched-off post is not touched: it stays scheduled and goes out once the switch is back.
+3. **Instagram** (Graph API with Facebook Login): one image (sent as JPEG), a carousel (up to 20 items, children first) or a Reel (video): a media container is created, a video container is polled once a minute for up to five minutes, then published. **Facebook Page**: text to the feed, one photo, several photos as one post (uploaded unpublished, then attached), or a video by URL.
+4. **Media** are fetched by Meta from this server through signed, expiring URLs (`PUBLIC_BASE_URL/public/renders/<file>.<ext>?post&exp&sig`, HMAC-SHA256 with `MEDIA_URL_SECRET`, valid for `PUBLIC_MEDIA_URL_TTL_SECONDS`, for one file of one post). **The server must be reachable from the internet for API publishing**; otherwise use manual mode.
+5. **Once only**: one publication per post, version and platform. Every id is saved the moment Meta returns it (containers, photos, the post), so a retry after a crash reuses them; when a publish call went out but its answer was lost, the retry looks the post up before creating another.
+6. **Retries**: rate limits, Meta's transient errors and 5xx answers are retried with backoff (`PUBLISH_RETRY_BASE_SECONDS` × 4 per attempt, at most 6 hours) up to `PUBLISH_MAX_ATTEMPTS`; permission, token and policy errors are not retried. A failed post shows the error on the calendar with a **Retry** action. A token error also marks the connection revoked.
+7. **Published**: the external id and permalink are recorded and the post becomes published. Nothing is ever edited or deleted on a platform.
+
+The Meta app needs the permissions `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `publish_video`, `instagram_basic` and `instagram_content_publish` (with Meta's app review for use beyond the app's own roles). Meta limits an Instagram account to 100 API-published posts in 24 hours.
 
 ### Checks and the approval gate
 
@@ -188,6 +215,14 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `PATCH /posts/:id/content` | `{ baseVersionId, content: { text?, title?, thread?, slides?, overlay?, script? }, by }`: a new version written by the person; checks run again, a render is queued, an approved post goes back to draft. 409 when `baseVersionId` is not the latest |
 | `POST /posts/:id/proposals` / `GET /posts/:id/proposals` | `{ instruction, by }`: the `draft` model's proposal (201), or the reason it has none (200, `refused` or `failed`); nothing changes on the post / the post's proposals, with `stale` when the post moved on |
 | `POST /proposals/:id/accept` / `POST /proposals/:id/discard` | `{ by }`: accept as a new version (409 when stale or decided) / discard |
+| `GET /connections` | Each platform's mode, pause, health and warnings, the Meta account and token facts (never the token), the server switches and what the API mode still needs |
+| `PUT /connections/:platform/mode` / `PUT /connections/:platform/pause` / `PUT /connections/pause` | `{ mode: "manual" \| "api", by }` (409 when the API mode is not set up or not connected; 400 for a platform without one) / `{ paused, by }` for one platform or the whole brand |
+| `POST /connections/meta/oauth/start` / `GET /connections/meta/callback` | Start Facebook Login (`{ by }`; returns `{ url }` and sets the login cookie) / Facebook's redirect back; redirects to `#/connections?oauth=<session>` or `?oauthError=` |
+| `GET /connections/meta/sessions/:id` / `POST /connections/meta/sessions/:id/select` | The Pages the login can manage / `{ pageId, by }`: connect that Page (needs the login cookie) |
+| `POST /connections/meta/token` | `{ token, by }`: a pasted Page token, checked with `debug_token` before it is saved |
+| `POST /connections/meta/check` / `DELETE /connections/meta` | Check the token now / `{ by }`: disconnect (the token is deleted) |
+| `GET /posts/:id/publications` / `POST /posts/:id/publish/retry` | The post's publications, newest first / `{ by }`: try a failed post again (409 unless failed) |
+| `GET /public/renders/:file?post&exp&sig` | A rendered file for the platform to fetch, by signed URL only; anything wrong is a plain 404 |
 | `POST /plan/run` | `{ weekStart?, force? }`: plan now; returns the run (`succeeded`, `refused` or `failed`, with the reason) |
 | `GET /plan/runs?weekStart=` | The week's plan runs, newest first |
 | `POST /notes` / `GET /notes` | Add a team note `{ text, createdBy, observedAt?, kind?, url?, tags? }` / list the latest |
@@ -215,6 +250,18 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `MEDIA_REUSE_DAYS` | `21` | A library item used by a post is not picked again by the drafter for another topic within this many days |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` (`us-east-1`), `S3_PATH_STYLE` (`true`), `S3_PREFIX` | | S3-compatible storage (AWS S3, Cloudflare R2, MinIO…) for `MEDIA_STORE=s3` |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_SESSION_TOKEN` | | Its keys, from the environment (`.env`) only |
+| `PUBLISHING_ENABLED` | `false` | `true` lets the worker publish through platform APIs; off, nothing is sent and scheduled posts stay scheduled |
+| `PUBLISHING_DISABLED_PLATFORMS` | (none) | Comma-separated platforms never published through their API (kill switch per platform) |
+| `PUBLISH_SWEEP_CRON` | `* * * * *` | How often the worker publishes due posts |
+| `PUBLISH_MAX_ATTEMPTS` / `PUBLISH_RETRY_BASE_SECONDS` | `5` / `60` | Attempts before a post fails / the first backoff (×4 each attempt, at most 6 hours) |
+| `TOKEN_HEALTH_CRON` | `0 7 * * *` | When the worker checks platform tokens |
+| `TOKEN_ENCRYPTION_KEY` | (none) | 32 random bytes, base64; encrypts platform tokens. Without it the API mode stays off |
+| `TOKEN_ENCRYPTION_OLD_KEYS` | (none) | Comma-separated previous keys, still readable while rotating |
+| `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI` | | The Meta app for Facebook Login; the redirect URI is this server's `/api/connections/meta/callback` on the web app's origin |
+| `META_GRAPH_VERSION` | `v27.0` | The Graph API version every call uses |
+| `PUBLIC_BASE_URL` | (none) | This API's public URL (with `/api` behind the web proxy), for the media URLs Meta fetches |
+| `MEDIA_URL_SECRET` | (none) | At least 32 characters; signs those URLs |
+| `PUBLIC_MEDIA_URL_TTL_SECONDS` | `3600` | How long a signed media URL works |
 
 Relative paths are read from the repository root. Model and source keys are named in the config files (`apiKeyEnv`, `secretsEnv`) and read from the environment, never from the files: `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` for the example models, `GITHUB_TOKEN` for the example repository source. A step or source whose key is missing fails on its own with a message that names the variable; the server still starts.
 

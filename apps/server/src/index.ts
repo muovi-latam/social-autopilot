@@ -8,7 +8,10 @@ const config = loadConfig();
 const db = createDatabase(config.DATABASE_URL);
 const runtime = await createRuntime(config, db);
 const app = buildApp(
-  createRepository(db, budgetPolicyFrom(config), runtime, { timeZone: config.PLAN_TIMEZONE }),
+  createRepository(db, budgetPolicyFrom(config), runtime, {
+    timeZone: config.PLAN_TIMEZONE,
+    secureCookie: config.META_REDIRECT_URI?.startsWith('https:') ?? false,
+  }),
   { logger: true },
 );
 

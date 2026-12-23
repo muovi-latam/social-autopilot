@@ -13,3 +13,5 @@ export * from './renders.js';
 export * from './reviews.js';
 export * from './proposals.js';
 export * from './calendar.js';
+export * from './connections.js';
+export * from './publications.js';

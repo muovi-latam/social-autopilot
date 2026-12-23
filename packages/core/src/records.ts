@@ -13,6 +13,7 @@ import {
   mediaPlanSchema,
   slideSchema,
 } from './drafting.js';
+import { publicationSchema } from './publishing.js';
 import { combinedCheckSchema, renderSetSchema } from './rendering.js';
 import { qualityCheckSchema, versionReviewSchema } from './review.js';
 import { isWeekStart } from './week.js';
@@ -214,6 +215,8 @@ export const postDetailSchema = postSchema.extend({
   ),
   signalIds: z.array(uuid),
   renders: z.array(renderSetSchema).default([]),
+  /** Every attempt to publish it, newest first (issue #12). */
+  publications: z.array(publicationSchema).default([]),
 });
 export type PostDetail = z.infer<typeof postDetailSchema>;
 

@@ -18,6 +18,7 @@ import {
 import type { Database } from '../db/types.js';
 import { renderCostByVersion } from './costs.js';
 import { StoreError, notFound } from './errors.js';
+import { listPublications } from './publications.js';
 import { combineChecks, currentRender, listRenderSets } from './renders.js';
 import { reviewVersions } from './reviews.js';
 import { toApproval, toPost, toVersion } from './rows.js';
@@ -109,12 +110,13 @@ export async function getPost(db: Db, postId: string): Promise<PostDetail | null
           .execute()
       : Promise.resolve([]),
   ]);
-  const [renderSets, costs] = await Promise.all([
+  const [renderSets, costs, publications] = await Promise.all([
     listRenderSets(db, [postId]),
     renderCostByVersion(
       db,
       versions.map((v) => v.id),
     ),
+    listPublications(db, [postId]),
   ]);
   const renders = renderSets.get(postId) ?? [];
   const parsed = versions.map(toVersion);
@@ -135,6 +137,7 @@ export async function getPost(db: Db, postId: string): Promise<PostDetail | null
     }),
     signalIds: signals.map((row) => row.signal_id),
     renders,
+    publications: publications.get(postId) ?? [],
   };
 }
 
@@ -440,9 +443,21 @@ export async function schedulePost(db: Db, input: SchedulePostInput): Promise<Po
       );
     }
     await assertMediaUsable(trx, latest.id);
+    // The post goes out the way its platform is set up now (issue #23): API or by hand.
+    const connection = await trx
+      .selectFrom('platform_connections')
+      .select('mode')
+      .where('brand_id', '=', post.brand_id)
+      .where('platform', '=', post.platform)
+      .executeTakeFirst();
     await trx
       .updateTable('posts')
-      .set({ status: 'scheduled', scheduled_at: data.scheduledAt, updated_at: new Date() })
+      .set({
+        status: 'scheduled',
+        scheduled_at: data.scheduledAt,
+        publish_mode: connection?.mode ?? 'manual',
+        updated_at: new Date(),
+      })
       .where('id', '=', post.id)
       .execute();
     return requirePost(trx, post.id);

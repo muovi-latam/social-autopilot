@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
-import { costStepSchema } from '@social-autopilot/core';
+import { costStepSchema, platformSchema } from '@social-autopilot/core';
 import type { CostStep } from '@social-autopilot/core';
 
 /** `true`/`false` (also `1`/`0`, `yes`/`no`), any case. `z.coerce.boolean` would read "false" as true. */
@@ -37,6 +37,30 @@ const timeZone = z
       return false;
     }
   }, 'not a known IANA time zone');
+
+/** A comma-separated list of platforms, e.g. `instagram,facebook`. Empty means none. */
+const platformList = z
+  .string()
+  .transform((value) =>
+    value
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(platformSchema))
+  .transform((platforms) => [...new Set(platforms)]);
+
+/** 32 bytes, base64 (standard or URL-safe). The message never shows the value. */
+const encryptionKey = z
+  .string()
+  .trim()
+  .refine((value) => {
+    if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(value)) return false;
+    return Buffer.from(value, 'base64').length === 32;
+  }, 'must be 32 random bytes in base64 (openssl rand -base64 32)');
+
+/** The Graph API version calls are pinned to, unless META_GRAPH_VERSION says otherwise. */
+export const DEFAULT_GRAPH_VERSION = 'v27.0';
 
 /** An optional setting; an empty value (as docker-compose passes an unset one) means unset. */
 const optional = <T extends z.ZodType>(schema: T) =>
@@ -115,6 +139,71 @@ export const envSchema = z.object({
   S3_PATH_STYLE: booleanFlag.default(true),
   /** Prepended to every object key, e.g. `social-autopilot/`. */
   S3_PREFIX: optional(z.string().trim()),
+
+  // --- Connections and publishing (issues #23 and #12) ---------------------------------
+  /**
+   * The global kill switch for publishing through platform APIs. Off by default: nothing is
+   * published until the owner turns it on. Scheduled posts stay scheduled while it is off.
+   */
+  PUBLISHING_ENABLED: booleanFlag.default(false),
+  /** Platforms whose API publishing is switched off, e.g. `instagram`; their posts wait. */
+  PUBLISHING_DISABLED_PLATFORMS: platformList.default([]),
+  /** How often the worker publishes due posts (cron, in PLAN_TIMEZONE). Every minute. */
+  PUBLISH_SWEEP_CRON: z.string().default('* * * * *'),
+  /** Attempts per publication before it is marked failed (transient errors only retry). */
+  PUBLISH_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+  /** First retry after this many seconds; each next one waits four times longer (max 6 h). */
+  PUBLISH_RETRY_BASE_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
+  /** When the worker checks every connection's token (debug_token): daily at 07:00. */
+  TOKEN_HEALTH_CRON: z.string().default('0 7 * * *'),
+  /**
+   * The key platform tokens are encrypted with (AES-256-GCM): 32 random bytes, base64, e.g.
+   * `openssl rand -base64 32`. Without it the API mode cannot be turned on.
+   */
+  TOKEN_ENCRYPTION_KEY: optional(encryptionKey),
+  /** Former keys, comma-separated, still read during a rotation (`npm run tokens:rotate`). */
+  TOKEN_ENCRYPTION_OLD_KEYS: optional(
+    z
+      .string()
+      .transform((value) =>
+        value
+          .split(',')
+          .map((k) => k.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(encryptionKey)),
+  ),
+  /** The Meta app (developers.facebook.com) used for Facebook Login and the Graph API. */
+  META_APP_ID: optional(
+    z
+      .string()
+      .trim()
+      .regex(/^\d{5,32}$/, 'a numeric app id'),
+  ),
+  META_APP_SECRET: optional(z.string().trim().min(16).max(128)),
+  /**
+   * Where Facebook sends the person back after login: this API's
+   * `/connections/meta/callback`, on the same origin as the web app (e.g.
+   * `https://social.example.com/api/connections/meta/callback`). It must be listed in the app's
+   * Valid OAuth Redirect URIs.
+   */
+  META_REDIRECT_URI: optional(z.string().trim().url()),
+  /** The Graph API version every call is pinned to. */
+  META_GRAPH_VERSION: z
+    .string()
+    .trim()
+    .regex(/^v\d+\.\d+$/, 'like v27.0')
+    .default(DEFAULT_GRAPH_VERSION),
+  /**
+   * The address platforms fetch media from: this API as seen from the internet (e.g.
+   * `https://social.example.com/api`). Meta downloads every picture and video from a URL, so
+   * API publishing needs the server reachable from the internet; otherwise post by hand.
+   */
+  PUBLIC_BASE_URL: optional(z.string().trim().url()),
+  /** The HMAC key that signs those media URLs: at least 32 characters, random. */
+  MEDIA_URL_SECRET: optional(z.string().min(32).max(512)),
+  /** How long a signed media URL works, in seconds. */
+  PUBLIC_MEDIA_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
 });
 
 export type Config = z.infer<typeof envSchema>;

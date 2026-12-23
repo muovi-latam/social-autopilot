@@ -4,6 +4,8 @@ import { createDatabase } from './db/database.js';
 import { COLLECT_SOURCES_QUEUE, runCollectSources } from './jobs/collectSources.js';
 import { DRAFT_APPROVED_QUEUE, runDraftApproved } from './jobs/draftApproved.js';
 import { RENDER_POSTS_QUEUE, runRenderPosts } from './jobs/renderPosts.js';
+import { CHECK_TOKENS_QUEUE, runCheckTokens } from './jobs/checkTokens.js';
+import { PUBLISH_POSTS_QUEUE, runPublishPosts } from './jobs/publishPosts.js';
 import { REVIEW_VERSIONS_QUEUE, runReviewVersions } from './jobs/reviewVersions.js';
 import { WEEKLY_PLAN_QUEUE, runWeeklyPlan } from './jobs/weeklyPlan.js';
 import { createRuntime } from './runtime.js';
@@ -47,12 +49,26 @@ await boss.work(REVIEW_VERSIONS_QUEUE, async () => {
   await runReviewVersions(runtime);
 });
 
+await boss.createQueue(PUBLISH_POSTS_QUEUE);
+await boss.schedule(PUBLISH_POSTS_QUEUE, config.PUBLISH_SWEEP_CRON, null, { tz });
+await boss.work(PUBLISH_POSTS_QUEUE, async () => {
+  await runPublishPosts(runtime);
+});
+
+await boss.createQueue(CHECK_TOKENS_QUEUE);
+await boss.schedule(CHECK_TOKENS_QUEUE, config.TOKEN_HEALTH_CRON, null, { tz });
+await boss.work(CHECK_TOKENS_QUEUE, async () => {
+  await runCheckTokens(runtime);
+});
+
 console.log(
   `worker started (${tz}): ${COLLECT_SOURCES_QUEUE} at "${runtime.sources.cron}", ` +
     `${WEEKLY_PLAN_QUEUE} at "${config.WEEKLY_PLAN_CRON}", ` +
     `${DRAFT_APPROVED_QUEUE} at "${config.DRAFT_SWEEP_CRON}", ` +
     `${RENDER_POSTS_QUEUE} at "${config.RENDER_SWEEP_CRON}", ` +
-    `${REVIEW_VERSIONS_QUEUE} at "${config.REVIEW_SWEEP_CRON}"`,
+    `${REVIEW_VERSIONS_QUEUE} at "${config.REVIEW_SWEEP_CRON}", ` +
+    `${PUBLISH_POSTS_QUEUE} at "${config.PUBLISH_SWEEP_CRON}" (publishing ${config.PUBLISHING_ENABLED ? 'ON' : 'off'}), ` +
+    `${CHECK_TOKENS_QUEUE} at "${config.TOKEN_HEALTH_CRON}"`,
 );
 
 const shutdown = async () => {

@@ -91,6 +91,15 @@ export async function listCalendar(db: Db, range: CalendarRange): Promise<Calend
       excerpt: firstLine.length > 140 ? `${firstLine.slice(0, 137)}...` : firstLine,
       qualityScore: latest?.review?.qualityScore ?? null,
       blockingCount: latest?.review?.blocking.length ?? 0,
+      publication: post.publications[0]
+        ? {
+            id: post.publications[0].id,
+            status: post.publications[0].status,
+            permalink: post.publications[0].permalink,
+            error: post.publications[0].error,
+            mode: post.publications[0].mode,
+          }
+        : null,
     });
   }
   return entries;

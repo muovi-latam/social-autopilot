@@ -23,6 +23,14 @@ import { mediaStoreFromConfig, uploadLimitsFromConfig } from './media/config.js'
 import type { MediaLibrary } from './media/library.js';
 import { createMediaLibrary } from './media/library.js';
 import type { MediaStore } from './media/store.js';
+import type { Connections } from './publishing/connections.js';
+import { createConnections } from './publishing/connections.js';
+import { createGraphClient } from './publishing/meta/graph.js';
+import type { Publisher } from './publishing/publisher.js';
+import { createPublisher } from './publishing/publisher.js';
+import { redactingLog } from './publishing/redact.js';
+import type { SignedFile } from './publishing/setup.js';
+import { createSignedMediaOpener, publishingSetupFromConfig } from './publishing/setup.js';
 import type { Renderer } from './renders/renderer.js';
 import { createRenderer } from './renders/renderer.js';
 import type { PlatformLimits } from './drafts/platformLimits.js';
@@ -77,6 +85,18 @@ export interface Runtime {
   discardProposal(request: { proposalId: string; by: string }): Promise<Proposal>;
   /** The worker's sweep: the `check` model scores new draft versions (issue #10). */
   reviewPending(): Promise<number>;
+  /** Platform connections and their tokens (issue #23). */
+  connections: Connections;
+  /** Publishes due posts in API mode (issue #12). */
+  publisher: Publisher;
+  /** A rendered file behind a signed URL, for the platforms to fetch. */
+  openSigned(input: {
+    fileId: string;
+    ext: string;
+    postId: string;
+    exp: string;
+    sig: string;
+  }): Promise<SignedFile | null>;
 }
 
 export interface RuntimeOptions {
@@ -91,6 +111,11 @@ export interface RuntimeOptions {
   mediaStore?: MediaStore;
   /** Replaces the ffmpeg call of video renders (tests). */
   runFfmpeg?: (args: readonly string[]) => Promise<void>;
+  /** Replaces the network for Graph API calls (tests). */
+  graphFetch?: typeof fetch;
+  /** Replaces waiting between status checks of a video being processed (tests). */
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => Date;
 }
 
 export async function createRuntime(
@@ -150,6 +175,50 @@ export async function createRuntime(
     log,
     ...(options.runFfmpeg ? { runFfmpeg: options.runFfmpeg } : {}),
   });
+  const publishingSetup = publishingSetupFromConfig(config);
+  const graph = createGraphClient({
+    version: config.META_GRAPH_VERSION,
+    ...(options.graphFetch ? { fetch: options.graphFetch } : {}),
+  });
+  const publishLog = redactingLog(log);
+  const connections = createConnections({
+    db,
+    brandId: brand.brand.id,
+    setup: publishingSetup,
+    graph,
+    publishingEnabled: config.PUBLISHING_ENABLED,
+    disabledPlatforms: config.PUBLISHING_DISABLED_PLATFORMS,
+    log: publishLog,
+    ...(options.now ? { now: options.now } : {}),
+  });
+  const publisher = createPublisher({
+    db,
+    brandId: brand.brand.id,
+    enabled: config.PUBLISHING_ENABLED,
+    disabledPlatforms: config.PUBLISHING_DISABLED_PLATFORMS,
+    setupMissing: publishingSetup.missing,
+    maxAttempts: config.PUBLISH_MAX_ATTEMPTS,
+    retryBaseSeconds: config.PUBLISH_RETRY_BASE_SECONDS,
+    connections,
+    graph,
+    media: publishingSetup.media,
+    log: publishLog,
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.sleep ? { sleep: options.sleep } : {}),
+  });
+  const openSigned = createSignedMediaOpener({
+    db,
+    store: mediaStore,
+    media: publishingSetup.media,
+    log: publishLog,
+  });
+  if (!config.PUBLISHING_ENABLED) {
+    log('publishing: PUBLISHING_ENABLED is off; nothing is published through platform APIs');
+  } else if (publishingSetup.missing.length > 0) {
+    warn(
+      `publishing: the API mode is off until these are set: ${publishingSetup.missing.join(', ')}`,
+    );
+  }
   for (const slug of Object.keys(sources.brands)) {
     if (slug !== brand.brand.slug) {
       warn(
@@ -212,5 +281,8 @@ export async function createRuntime(
         drafterProvider: () => models.models.draft?.provider ?? null,
         log,
       }),
+    connections,
+    publisher,
+    openSigned,
   };
 }

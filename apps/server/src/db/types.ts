@@ -1,6 +1,10 @@
 import type { ColumnType, Generated } from 'kysely';
 import type {
   ApprovalDecision,
+  CredentialMethod,
+  CredentialProvider,
+  CredentialStatus,
+  PublicationStatus,
   DraftRunStatus,
   MediaItemSource,
   MediaKind,
@@ -24,6 +28,12 @@ export interface BrandsTable {
   id: Generated<string>;
   slug: string;
   name: string;
+  publishing_paused_at: ColumnType<
+    Date | null,
+    Date | string | null | undefined,
+    Date | string | null
+  >;
+  publishing_paused_by: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: CreatedAt;
   updated_at: Timestamp;
 }
@@ -321,6 +331,76 @@ export interface RenderVideoJobsTable {
   finished_at: Timestamp | null;
 }
 
+export interface PlatformCredentialsTable {
+  id: Generated<string>;
+  brand_id: string;
+  provider: CredentialProvider;
+  method: CredentialMethod;
+  token_key_id: string;
+  token_ciphertext: string;
+  account: Json;
+  scopes: ColumnType<string[], string[] | undefined, string[]>;
+  status: Generated<CredentialStatus>;
+  expires_at: Timestamp | null;
+  data_access_expires_at: Timestamp | null;
+  last_checked_at: Timestamp | null;
+  last_success_at: Timestamp | null;
+  last_error: string | null;
+  connected_by: string;
+  connected_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface PlatformConnectionsTable {
+  brand_id: string;
+  platform: Platform;
+  mode: Generated<PublishMode>;
+  credential_id: string | null;
+  paused_at: Timestamp | null;
+  paused_by: string | null;
+  updated_by: string | null;
+  updated_at: Generated<Date>;
+}
+
+export interface OauthSessionsTable {
+  id: Generated<string>;
+  brand_id: string;
+  provider: CredentialProvider;
+  state_hash: string;
+  binding_hash: string;
+  nonce: string;
+  key_id: string;
+  verifier_ciphertext: string;
+  user_token_ciphertext: string | null;
+  pages: ColumnType<unknown, string | null | undefined, string | null>;
+  status: Generated<'started' | 'authorized' | 'used'>;
+  created_by: string;
+  created_at: CreatedAt;
+  expires_at: Generated<Date>;
+}
+
+export interface PublicationsTable {
+  id: Generated<string>;
+  brand_id: string;
+  post_id: string;
+  post_version_id: string;
+  platform: Platform;
+  mode: PublishMode;
+  status: Generated<PublicationStatus>;
+  attempts: Generated<number>;
+  external_id: string | null;
+  permalink: string | null;
+  error: string | null;
+  progress: ColumnType<unknown, string | undefined, string>;
+  published_by: string | null;
+  next_attempt_at: Timestamp | null;
+  locked_until: Timestamp | null;
+  started_at: Timestamp | null;
+  published_at: Timestamp | null;
+  created_at: CreatedAt;
+  updated_at: Generated<Date>;
+}
+
 export interface Database {
   brands: BrandsTable;
   signals: SignalsTable;
@@ -343,4 +423,8 @@ export interface Database {
   check_acknowledgements: CheckAcknowledgementsTable;
   version_model_reviews: VersionModelReviewsTable;
   post_proposals: PostProposalsTable;
+  platform_credentials: PlatformCredentialsTable;
+  platform_connections: PlatformConnectionsTable;
+  oauth_sessions: OauthSessionsTable;
+  publications: PublicationsTable;
 }

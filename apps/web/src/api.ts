@@ -1,6 +1,10 @@
 import type {
   ApprovalResponse,
   ApproveBody,
+  ConnectionsResponse,
+  OauthSessionResponse,
+  Publication,
+  PublishMode,
   CalendarResponse,
   EditContentBody,
   Platform,
@@ -35,6 +39,10 @@ import type {
 import {
   approvalResponseSchema,
   blockedResponseSchema,
+  connectionsResponseSchema,
+  oauthSessionResponseSchema,
+  oauthStartResponseSchema,
+  publicationListResponseSchema,
   calendarResponseSchema,
   proposalAcceptResponseSchema,
   proposalListResponseSchema,
@@ -295,4 +303,81 @@ export async function discardProposal(proposalId: string, by: string): Promise<P
     proposal: unknown;
   };
   return proposalSchema.parse(body.proposal);
+}
+
+// --- Connections and publishing (issues #23 and #12) ---------------------------------------
+// No call here ever receives a token: the server keeps them encrypted and never returns them.
+
+export async function fetchConnections(signal?: AbortSignal): Promise<ConnectionsResponse> {
+  return connectionsResponseSchema.parse(await request('/connections', { signal }));
+}
+
+export async function setConnectionMode(
+  platform: Platform,
+  mode: PublishMode,
+  by: string,
+): Promise<ConnectionsResponse> {
+  return connectionsResponseSchema.parse(
+    await request(`/connections/${platform}/mode`, json('PUT', { mode, by })),
+  );
+}
+
+/** Pauses one platform, or the whole brand when `platform` is null. */
+export async function setPublishingPause(
+  platform: Platform | null,
+  paused: boolean,
+  by: string,
+): Promise<ConnectionsResponse> {
+  const path = platform ? `/connections/${platform}/pause` : '/connections/pause';
+  return connectionsResponseSchema.parse(await request(path, json('PUT', { paused, by })));
+}
+
+/** Starts Facebook Login; the browser then goes to the returned URL. */
+export async function startMetaLogin(by: string): Promise<string> {
+  return oauthStartResponseSchema.parse(
+    await request('/connections/meta/oauth/start', json('POST', { by })),
+  ).url;
+}
+
+export async function fetchMetaSession(
+  id: string,
+  signal?: AbortSignal,
+): Promise<OauthSessionResponse> {
+  return oauthSessionResponseSchema.parse(
+    await request(`/connections/meta/sessions/${id}`, { signal }),
+  );
+}
+
+export async function selectMetaPage(
+  sessionId: string,
+  pageId: string,
+  by: string,
+): Promise<ConnectionsResponse> {
+  return connectionsResponseSchema.parse(
+    await request(`/connections/meta/sessions/${sessionId}/select`, json('POST', { pageId, by })),
+  );
+}
+
+export async function pasteMetaToken(token: string, by: string): Promise<ConnectionsResponse> {
+  return connectionsResponseSchema.parse(
+    await request('/connections/meta/token', json('POST', { token, by })),
+  );
+}
+
+export async function checkMetaToken(): Promise<ConnectionsResponse> {
+  return connectionsResponseSchema.parse(
+    await request('/connections/meta/check', json('POST', {})),
+  );
+}
+
+export async function disconnectMeta(by: string): Promise<ConnectionsResponse> {
+  return connectionsResponseSchema.parse(
+    await request('/connections/meta', json('DELETE', { by })),
+  );
+}
+
+export async function retryPublish(postId: string, by: string): Promise<Publication[]> {
+  return publicationListResponseSchema.parse(
+    await request(`/posts/${postId}/publish/retry`, json('POST', { by })),
+  ).publications;
 }

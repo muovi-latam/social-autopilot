@@ -24,6 +24,9 @@ import type { CalendarRoutesDeps } from './calendar/routes.js';
 import { registerCalendarRoutes } from './calendar/routes.js';
 import type { MediaRoutesDeps } from './media/routes.js';
 import { registerMediaRoutes } from './media/routes.js';
+import type { PublishingRoutesDeps } from './publishing/routes.js';
+import { registerPublishingRoutes } from './publishing/routes.js';
+import { REDACTED, SECRET_FIELDS, redactSecrets } from './publishing/redact.js';
 import type { RenderRoutesDeps } from './renders/routes.js';
 import { registerRenderRoutes } from './renders/routes.js';
 import type { SourceRunSummary } from './sources/collect.js';
@@ -64,6 +67,42 @@ export interface AppDeps {
   renders?: RenderRoutesDeps;
   /** The calendar, approvals and edits (issue #11); registered only when it is given. */
   calendar?: CalendarRoutesDeps;
+  /** Connections and publishing (issues #23 and #12); registered only when it is given. */
+  publishing?: PublishingRoutesDeps;
+}
+
+/**
+ * The HTTP log, with every known secret removed (issue #23): request URLs are redacted (the
+ * OAuth callback carries `code` and `state`, signed media URLs a signature), cookie and
+ * authorization headers are never logged, and any field named like a token is censored.
+ */
+export function loggerOptions(stream?: { write(line: string): void }) {
+  return {
+    level: 'info',
+    redact: {
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'res.headers["set-cookie"]',
+        ...SECRET_FIELDS.map((f) => `*.${f}`),
+        ...SECRET_FIELDS.map((f) => `*.*.${f}`),
+      ],
+      censor: REDACTED,
+    },
+    serializers: {
+      req: (req: { method?: string; url?: string; hostname?: string }) => ({
+        method: req.method,
+        url: redactSecrets(req.url ?? ''),
+        hostname: req.hostname,
+      }),
+      err: (err: Error) => ({
+        type: err.name,
+        message: redactSecrets(err.message),
+        stack: redactSecrets(err.stack ?? ''),
+      }),
+    },
+    ...(stream ? { stream } : {}),
+  };
 }
 
 /**
@@ -88,14 +127,23 @@ const brandQuerySchema = z.object({ brandId: z.string().uuid().optional() });
 const weekQuerySchema = brandQuerySchema.extend({ weekStart: weekStartSchema.optional() });
 const idParamsSchema = z.object({ id: z.string().uuid() });
 
-export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): FastifyInstance {
-  const app = Fastify({ logger: options.logger ?? false });
+export function buildApp(
+  deps: AppDeps,
+  options: { logger?: boolean; logStream?: { write(line: string): void } } = {},
+): FastifyInstance {
+  const app = Fastify({
+    logger: options.logStream
+      ? loggerOptions(options.logStream)
+      : options.logger
+        ? loggerOptions()
+        : false,
+  });
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof StoreError) {
       return reply
         .code(STATUS[error.code])
-        .send({ error: error.message, code: error.code, ...(error.details ?? {}) });
+        .send({ error: redactSecrets(error.message), code: error.code, ...(error.details ?? {}) });
     }
     if (error instanceof Error && error.name === 'MediaStoreError') {
       app.log.error(error);
@@ -110,7 +158,7 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
     }
     const status = (error as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) {
-      return reply.code(status).send({ error: (error as Error).message });
+      return reply.code(status).send({ error: redactSecrets((error as Error).message) });
     }
     app.log.error(error);
     return reply.code(500).send({ error: 'internal error' });
@@ -239,6 +287,11 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
 
   const calendar = deps.calendar;
   if (calendar) registerCalendarRoutes(app, calendar);
+
+  // --- Connections and publishing (issues #23 and #12) ------------------------------------
+
+  const publishing = deps.publishing;
+  if (publishing) registerPublishingRoutes(app, publishing);
 
   // --- Team notes and sources ----------------------------------------------------
 

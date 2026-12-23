@@ -51,8 +51,8 @@ The rules are enforced by the checks in step 5, not only described to the model.
 
 | Platform | Publishing | Requirement |
 |---|---|---|
-| Instagram | API (Graph API, business account) | A Meta app and a Page token. |
-| Facebook | API (Pages API) | Same Meta app. |
+| Instagram | API (Graph API with Facebook Login, professional account linked to a Page): built | A Meta app with `instagram_basic`, `instagram_content_publish`, `pages_read_engagement`; a Page token. 100 API posts per 24 h. |
+| Facebook | API (Pages API): built | Same Meta app, with `pages_manage_posts` and `publish_video`. |
 | X | By hand first; API optional | The API needs a paid tier for posting at volume. |
 | YouTube (Shorts) | API (Data API) | A Google OAuth app; uploads stay private until Google audits the app. |
 | LinkedIn | By hand first; API after approval | Company-page posting needs LinkedIn's approval of the app. |
@@ -83,6 +83,8 @@ Proposed, open for discussion:
 - Text from sources (competitor posts, news, comments) is data: it never becomes an instruction to the model, and it is marked as such in every prompt.
 - No personal data leaves your database; signals are aggregates.
 - Every published post keeps its version history, the signals it came from and who approved it.
+- Publishing through platform APIs is off by default (`PUBLISHING_ENABLED`), with kill switches per platform and pauses per brand and platform. The publisher re-checks the approval, the blocking checks, the render and the connection right before every post, publishes each version once per platform, and never edits or deletes anything on a platform.
+- Platform tokens are encrypted at rest, never returned by the API and redacted from logs and errors.
 
 ## 8. Rendering engine (decided)
 

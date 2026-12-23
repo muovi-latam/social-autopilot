@@ -18,9 +18,10 @@ The whole system in one page. The detailed design is in [design.md](design.md); 
 - Prompts are versioned files per step; source text always sits in a marked data block, never as instructions.
 
 ## Social accounts and tokens
-- A Connections page per brand: OAuth for Meta (IG + FB Page), LinkedIn, YouTube, TikTok, X; tokens encrypted at rest with a key from the environment.
-- Token health shown (expiry, scopes, last success); refresh where the platform allows; alert before expiry.
-- Each platform starts in manual mode and switches to API mode once its app is approved and connected.
+- A Connections page per brand. Each platform starts in manual mode and switches to API mode once its app is approved and connected. Built so far: Meta (Instagram + Facebook Page), by Facebook Login (state bound to the browser, PKCE) or a pasted long-lived Page token checked with Meta first; LinkedIn, YouTube, TikTok and X are manual only for now.
+- Tokens encrypted at rest (AES-256-GCM, key from `TOKEN_ENCRYPTION_KEY`, rotatable); never returned by the API, never logged, never in an error message.
+- Token health shown (scopes, expiry, last success, last error), checked daily; warnings 14 and 3 days before expiry and on revocation, on the Connections page and above the calendar. Disconnecting deletes the token.
+- Publishing through APIs is off until `PUBLISHING_ENABLED=true`; a brand or a platform can be paused, and paused posts stay scheduled. Right before publishing the server checks again that the approved version is the latest, no blocking check stands, the render is done and the connection is healthy; otherwise the post fails with the reason. Each post is published once (ids saved as they are created, so a retry after a crash reuses them); transient errors are retried with backoff, permission and policy errors are not. Meta fetches the media from signed, expiring URLs, so API publishing needs the server reachable from the internet; otherwise use manual mode.
 
 ## Feeding competitors
 - A list per brand: accounts per platform, tagged local/global and by audience.

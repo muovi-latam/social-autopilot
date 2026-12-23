@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { BrandInfo, CalendarEntry, Platform, PostStatus } from '@social-autopilot/core';
+import type {
+  BrandInfo,
+  CalendarEntry,
+  ConnectionsResponse,
+  Platform,
+  PostStatus,
+} from '@social-autopilot/core';
 import { addDays, platformSchema, zonedParts, zonedToUtc } from '@social-autopilot/core';
-import { fetchCalendar, schedulePost } from './api';
+import { fetchCalendar, fetchConnections, schedulePost } from './api';
 import { PostPanel } from './PostPanel';
 
 const REVIEWER_KEY = 'social-autopilot.reviewer';
@@ -114,6 +120,28 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
+
+  // Connection warnings (expiry, revocation, pauses) shown above the calendar (issue #23).
+  const [connections, setConnections] = useState<ConnectionsResponse | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchConnections(controller.signal)
+      .then(setConnections)
+      .catch(() => setConnections(null));
+    return () => controller.abort();
+  }, []);
+  const connectionWarnings = useMemo(() => {
+    if (!connections) return [];
+    const api = connections.connections.filter((c) => c.mode === 'api');
+    const lines = api.flatMap((c) => c.warnings.map((w) => `${c.platform}: ${w}`));
+    if (api.length > 0 && connections.brandPaused)
+      lines.unshift('Publishing is paused for the brand.');
+    for (const c of api) if (c.paused) lines.push(`${c.platform}: publishing is paused.`);
+    if (api.length > 0 && !connections.publishingEnabled) {
+      lines.push('Publishing through APIs is off on this server (PUBLISHING_ENABLED).');
+    }
+    return lines;
+  }, [connections]);
 
   const byDay = useMemo(() => {
     const map = new Map<string, CalendarEntry[]>();
@@ -253,6 +281,26 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
         </ul>
       </div>
 
+      {connectionWarnings.length > 0 && (
+        <div
+          role="alert"
+          className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          <p className="font-medium">
+            Publishing needs attention (
+            <a className="underline" href="#/connections">
+              Connections
+            </a>
+            ):
+          </p>
+          <ul className="list-disc pl-5">
+            {connectionWarnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <p className="mb-2 text-sm text-slate-500">
         Drag an approved or scheduled post to another day, or focus it and press Alt with an arrow
         key (a day left or right, a week up or down). The post panel has a date and time picker.
@@ -337,6 +385,9 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
                                 `: ${entry.topicTitle ?? entry.excerpt}` +
                                 (entry.blockingCount > 0
                                   ? `, ${entry.blockingCount} blocking check(s)`
+                                  : '') +
+                                (entry.publication && entry.publication.status !== 'published'
+                                  ? `, publishing ${entry.publication.status}`
                                   : '')
                               }
                               className={`w-full truncate rounded border px-1 py-0.5 text-left text-xs ${STATUS_STYLE[entry.post.status]} ${selected === entry.post.id ? 'outline-2 outline-slate-900' : ''}`}

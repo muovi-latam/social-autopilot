@@ -18,6 +18,7 @@ import {
   fetchProposals,
   rejectPost,
   requestProposal,
+  retryPublish,
   schedulePost,
   unschedulePost,
 } from './api';
@@ -34,7 +35,7 @@ const SEVERITY_LABEL: Record<VersionCheck['severity'], string> = {
   info: 'Note',
 };
 
-type Busy = null | 'approve' | 'reject' | 'schedule' | 'edit' | 'propose' | 'decide';
+type Busy = 'retry' | null | 'approve' | 'reject' | 'schedule' | 'edit' | 'propose' | 'decide';
 
 /**
  * One post on the calendar: its render, every check of its latest version (blocking first), the
@@ -176,6 +177,12 @@ export function PostPanel({
           )}
         </div>
       )}
+
+      <PublicationView
+        post={post}
+        busy={busy !== null}
+        onRetry={() => act('retry', (by) => retryPublish(post.id, by))}
+      />
 
       {review && (
         <p>
@@ -716,6 +723,69 @@ function ProposalView({
           Discard
         </button>
       </div>
+    </section>
+  );
+}
+
+/**
+ * How the post went out (issue #12): the latest publication's status, attempts, permalink and
+ * error, with a retry for a failed one.
+ */
+function PublicationView({
+  post,
+  busy,
+  onRetry,
+}: {
+  post: PostDetail;
+  busy: boolean;
+  onRetry: () => void;
+}) {
+  const publication = post.publications[0];
+  if (!publication) {
+    if (post.status !== 'scheduled') return null;
+    return (
+      <p className="text-slate-600">
+        Goes out{' '}
+        {post.publishMode === 'api'
+          ? 'through the platform API at its time'
+          : 'by hand (manual mode)'}
+        .
+      </p>
+    );
+  }
+  return (
+    <section aria-label="Publishing" className="rounded border border-slate-200 p-2">
+      <p>
+        Publishing <strong>{publication.status}</strong> (
+        {publication.mode === 'api' ? 'API' : 'by hand'})
+        {publication.attempts > 0 && ` · ${publication.attempts} attempt(s)`}
+        {publication.status === 'queued' &&
+          publication.nextAttemptAt &&
+          ` · next try ${new Date(publication.nextAttemptAt).toLocaleString()}`}
+        {publication.publishedAt && ` · ${new Date(publication.publishedAt).toLocaleString()}`}
+      </p>
+      {publication.permalink && (
+        <p>
+          <a className="underline" href={publication.permalink} target="_blank" rel="noreferrer">
+            View the post
+          </a>
+        </p>
+      )}
+      {publication.error && (
+        <p role={publication.status === 'failed' ? 'alert' : undefined} className="text-red-800">
+          {publication.error}
+        </p>
+      )}
+      {publication.status === 'failed' && post.status === 'failed' && (
+        <button
+          type="button"
+          disabled={busy}
+          className="mt-1 rounded border border-slate-300 px-3 py-1"
+          onClick={onRetry}
+        >
+          Retry publishing
+        </button>
+      )}
     </section>
   );
 }

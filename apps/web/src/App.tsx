@@ -3,16 +3,18 @@ import type { BrandInfo, BudgetStatus } from '@social-autopilot/core';
 import { fetchBrand, fetchBudget } from './api';
 import { BudgetBadge } from './BudgetBadge';
 import { CalendarPage } from './CalendarPage';
+import { ConnectionsPage } from './ConnectionsPage';
 import { DraftsPage } from './DraftsPage';
 import { LibraryPage } from './LibraryPage';
 import { TopicsPage } from './TopicsPage';
 
-type Page = 'topics' | 'drafts' | 'library' | 'calendar';
+type Page = 'topics' | 'drafts' | 'library' | 'calendar' | 'connections';
 
-const PAGES: readonly Page[] = ['topics', 'drafts', 'library', 'calendar'];
+const PAGES: readonly Page[] = ['topics', 'drafts', 'library', 'calendar', 'connections'];
 
+/** The page of `#/<page>`, with or without a query (`#/connections?oauth=…`). */
 const pageFromHash = (): Page =>
-  PAGES.find((page) => window.location.hash === `#/${page}`) ?? 'topics';
+  PAGES.find((page) => window.location.hash.split('?')[0] === `#/${page}`) ?? 'topics';
 
 /** Header (brand, budget, navigation) and the current page. */
 export function App() {
@@ -68,6 +70,7 @@ export function App() {
             {link('drafts', 'Drafts')}
             {link('library', 'Library')}
             {link('calendar', 'Calendar')}
+            {link('connections', 'Connections')}
           </nav>
         </div>
       </header>
@@ -75,6 +78,7 @@ export function App() {
       {page === 'drafts' && <DraftsPage onSpend={refreshBudget} />}
       {page === 'library' && <LibraryPage />}
       {page === 'calendar' && <CalendarPage brand={brand} onSpend={refreshBudget} />}
+      {page === 'connections' && <ConnectionsPage />}
     </>
   );
 }

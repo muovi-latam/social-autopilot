@@ -12,7 +12,8 @@
     "start:worker": "node dist/worker.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "db:migrate": "tsx --env-file-if-exists=../../.env --conditions=source src/db/migrate.ts"
+    "db:migrate": "tsx --env-file-if-exists=../../.env --conditions=source src/db/migrate.ts",
+    "tokens:rotate": "tsx --env-file-if-exists=../../.env --conditions=source src/tokens/rotate.ts"
   },
   "dependencies": {
     "@fastify/multipart": "^10.1.10",
