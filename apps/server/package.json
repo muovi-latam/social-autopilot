@@ -15,13 +15,16 @@
     "db:migrate": "tsx --env-file-if-exists=../../.env --conditions=source src/db/migrate.ts"
   },
   "dependencies": {
+    "@fastify/multipart": "^10.1.10",
     "@social-autopilot/core": "*",
     "@social-autopilot/llm": "*",
     "@social-autopilot/sources": "*",
     "fastify": "^5.12.10",
+    "heic-decode": "^2.1.0",
     "kysely": "^0.29.10",
     "pg": "^8.23.1",
     "pg-boss": "^12.43.0",
+    "sharp": "^0.35.6",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },

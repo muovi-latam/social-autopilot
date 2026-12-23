@@ -37,6 +37,7 @@ import {
   startDraftRun,
 } from '../store/index.js';
 import { checkDraft } from './checks.js';
+import { resolveMediaPlan, slotKindFor, usableItem } from './mediaPlan.js';
 import type { PlatformLimits } from './platformLimits.js';
 import {
   DRAFT_PROMPT_VERSION,
@@ -73,6 +74,8 @@ export interface DrafterDeps {
   limits: () => PlatformLimits;
   /** The `draft` step's model; throws a ModelConfigError when the step has none. */
   model: () => TextModel;
+  /** Library items used by another topic's post within this many days are not picked again. */
+  mediaReuseDays?: number;
   now?: () => Date;
   log?: (message: string) => void;
 }
@@ -244,6 +247,36 @@ async function draftOne(deps: DrafterDeps, model: TextModel, job: DraftJob): Pro
   throw new Error('no usable draft');
 }
 
+/**
+ * Fills the draft's `library` slots from the brand's library (mediaPlan.ts) before the version
+ * is written, and runs the checks again on the final content: a library item that was itself
+ * AI-generated needs the disclosure too.
+ */
+async function withLibraryMedia(
+  deps: DrafterDeps,
+  job: DraftJob,
+  drafted: Drafted,
+): Promise<Drafted> {
+  const { content, checks: mediaChecks } = await resolveMediaPlan(deps.db, {
+    brandId: deps.brand.id,
+    topicId: job.topic.id,
+    format: job.format,
+    content: drafted.content,
+    previous: job.previous?.content.mediaPlan,
+    ...(deps.mediaReuseDays !== undefined ? { reuseDays: deps.mediaReuseDays } : {}),
+    ...(deps.now ? { now: deps.now() } : {}),
+  });
+  const checks = checkDraft({
+    platform: job.platform,
+    format: job.format,
+    content,
+    kit: deps.kit,
+    limits: job.limits,
+    signals: job.signals,
+  });
+  return { ...drafted, content, checks: [...checks, ...mediaChecks] };
+}
+
 /** The platforms a topic is drafted for: its own list, or its audience's platforms. */
 function topicPlatforms(topic: Topic, kit: BrandKit): Platform[] {
   const payload = plannedTopicPayloadSchema.safeParse(topic.payload);
@@ -352,7 +385,8 @@ export async function draftTopic(deps: DrafterDeps, request: DraftTopicRequest):
     }
     const format = postFormatFor(platform, topic.format);
     try {
-      const drafted = await draftOne(deps, model, { topic, platform, format, signals, limits });
+      const job: DraftJob = { topic, platform, format, signals, limits };
+      const drafted = await withLibraryMedia(deps, job, await draftOne(deps, model, job));
       const post = await createPost(db, {
         topicId: topic.id,
         platform,
@@ -450,14 +484,15 @@ export async function redraftPost(
   }
   const signals = await getSignals(db, deps.brand.id, topic.signalIds);
   try {
-    const drafted = await draftOne(deps, model, {
+    const job: DraftJob = {
       topic,
       platform: post.platform,
       format: post.format,
       signals,
       limits,
       previous: { content: latest.content, templateId: latest.templateId, instruction },
-    });
+    };
+    const drafted = await withLibraryMedia(deps, job, await draftOne(deps, model, job));
     await addVersion(db, {
       postId: post.id,
       content: drafted.content,
@@ -498,4 +533,100 @@ export async function draftApprovedTopics(
     }
   }
   return runs;
+}
+
+export interface SwapSlotRequest {
+  postId: string;
+  slotIndex: number;
+  mediaId: string;
+  requestedBy: string;
+}
+
+/**
+ * A person puts a library item in one slot of a post's media plan. No model is called: the
+ * latest version is copied with the slot pointing at the item, the checks run again, and the
+ * copy is stored as a new version by that person (an approved post goes back to draft, like any
+ * edit). A dedicated path rather than a redraft, because a redraft asks the model to rewrite the
+ * text and costs model credit, and a swap must change nothing but the picture.
+ */
+export async function swapSlotMedia(
+  deps: DrafterDeps,
+  request: SwapSlotRequest,
+): Promise<PostDetail> {
+  const { db } = deps;
+  const requestedBy = request.requestedBy.trim();
+  if (!requestedBy) throw new StoreError('invalid', 'requestedBy is required');
+  const post = await getPost(db, request.postId);
+  if (!post || post.brandId !== deps.brand.id) throw notFound('post', request.postId);
+  if (post.status === 'published') {
+    throw new StoreError('conflict', `post ${post.id} is already published`);
+  }
+  const latest = post.versions.at(-1);
+  const plan = latest?.content.mediaPlan;
+  const slot = plan?.slots[request.slotIndex];
+  if (!latest || !plan || !slot) {
+    throw new StoreError('invalid', `post ${post.id} has no media slot ${request.slotIndex}`);
+  }
+  const item = await usableItem(db, deps.brand.id, request.mediaId, post.format);
+  if (!item) {
+    const kind = slotKindFor(post.format);
+    throw new StoreError(
+      'invalid',
+      `media item ${request.mediaId} cannot go in this post: it must belong to the brand, not be ` +
+        `deleted, have consent recorded when people are visible${kind ? ` and be an ${kind}` : ''}`,
+    );
+  }
+  let limits: PlatformLimits;
+  try {
+    limits = deps.limits();
+  } catch (error) {
+    throw new StoreError('invalid', `the checks cannot run: ${describe(error)}`);
+  }
+  const slots = plan.slots.map((s, i) =>
+    i === request.slotIndex
+      ? {
+          ...s,
+          source: 'library' as const,
+          prompt: null,
+          alt: item.alt ?? s.alt,
+          resolved: {
+            mediaId: item.id,
+            kind: item.kind,
+            source: item.source,
+            score: null,
+            chosenBy: requestedBy,
+          },
+        }
+      : s,
+  );
+  const signals = post.topicId
+    ? await getSignals(db, deps.brand.id, (await requireTopic(deps, post.topicId)).signalIds)
+    : [];
+  const { content, checks: mediaChecks } = await resolveMediaPlan(db, {
+    brandId: deps.brand.id,
+    topicId: post.topicId,
+    format: post.format,
+    content: { ...latest.content, mediaPlan: { ...plan, slots } },
+    ...(deps.mediaReuseDays !== undefined ? { reuseDays: deps.mediaReuseDays } : {}),
+    ...(deps.now ? { now: deps.now() } : {}),
+  });
+  const checks = checkDraft({
+    platform: post.platform,
+    format: post.format,
+    content,
+    kit: deps.kit,
+    limits,
+    signals,
+  });
+  await addVersion(db, {
+    postId: post.id,
+    content,
+    templateId: latest.templateId,
+    createdBy: requestedBy,
+    instruction: `Use library item ${item.id} in slot "${slot.slot}"`,
+    checks: [...checks, ...mediaChecks],
+  });
+  const updated = await getPost(db, post.id);
+  if (!updated) throw notFound('post', post.id);
+  return updated;
 }

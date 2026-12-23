@@ -22,6 +22,8 @@ export const describeWithDb = (name: string, fn: () => void) =>
   url ? describe(name, fn) : describe.skip(`${name} (skipped: TEST_DATABASE_URL is not set)`, fn);
 
 const TABLES = [
+  'media_usages',
+  'media_items',
   'draft_runs',
   'team_notes',
   'source_runs',

@@ -237,6 +237,31 @@ async function lockForReview(trx: Transaction<Database>, postVersionId: string) 
   return { version, post };
 }
 
+/**
+ * Refuses a version that uses a library item that cannot be used any more (consent withdrawn,
+ * item deleted). The trigger of migration 0005 refuses it too.
+ */
+async function assertMediaUsable(trx: Transaction<Database>, postVersionId: string) {
+  const blocked = await trx
+    .selectFrom('media_usages as u')
+    .innerJoin('media_items as m', 'm.id', 'u.media_id')
+    .select(['u.slot', 'm.id', 'm.deleted_at'])
+    .where('u.post_version_id', '=', postVersionId)
+    .where('m.usable', '=', false)
+    .execute();
+  if (blocked.length > 0) {
+    const what = blocked
+      .map(
+        (b) => `${b.slot}: ${b.deleted_at ? 'deleted' : 'shows people without recorded consent'}`,
+      )
+      .join('; ');
+    throw new StoreError(
+      'conflict',
+      `the version uses library media that cannot be used (${what})`,
+    );
+  }
+}
+
 /** A person approves the latest version of a draft post; the post becomes approved. */
 export async function approveVersion(db: Db, input: ReviewVersionInput): Promise<Approval> {
   const data = reviewVersionSchema.parse(input);
@@ -245,6 +270,7 @@ export async function approveVersion(db: Db, input: ReviewVersionInput): Promise
     if (post.status !== 'draft') {
       throw new StoreError('conflict', `post ${post.id} is ${post.status}, not draft`);
     }
+    await assertMediaUsable(trx, version.id);
     const approval = await trx
       .insertInto('approvals')
       .values({
@@ -316,6 +342,7 @@ export async function schedulePost(db: Db, input: SchedulePostInput): Promise<Po
         `post ${post.id} has no approval for its latest version`,
       );
     }
+    await assertMediaUsable(trx, latest.id);
     await trx
       .updateTable('posts')
       .set({ status: 'scheduled', scheduled_at: data.scheduledAt, updated_at: new Date() })

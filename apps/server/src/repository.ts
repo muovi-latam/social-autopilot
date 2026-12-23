@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
-import type { BrandInfo, Platform } from '@social-autopilot/core';
+import type { BrandInfo, Platform, UploadMediaFields } from '@social-autopilot/core';
 import {
   addDays,
   plannedTopicPayloadSchema,
@@ -36,7 +36,8 @@ const iso = (value: Date | null) => (value ? value.toISOString() : null);
 type RuntimeView = Pick<
   Runtime,
   'brand' | 'plan' | 'collect' | 'nextWeekStart' | 'draft' | 'redraft'
->;
+> &
+  Partial<Pick<Runtime, 'media' | 'swapSlot'>>;
 
 export function createRepository(
   db: Kysely<Database>,
@@ -59,7 +60,26 @@ export function createRepository(
     if (brandId !== brand.id) throw notFound('loaded brand', brandId);
   };
 
+  const { media, swapSlot } = runtime;
   return {
+    ...(media && swapSlot
+      ? {
+          media: {
+            maxImageBytes: media.limits.maxImageBytes,
+            maxVideoBytes: media.limits.maxVideoBytes,
+            upload: (brandId, file, fields) => {
+              requireLoadedBrand(brandId);
+              return media.upload(brandId, file, fields as UploadMediaFields);
+            },
+            list: (brandId, query) => media.list(brandId, query),
+            get: (id) => media.get(id),
+            open: (id, which, range) => media.open(id, which, range),
+            update: (id, body) => media.update(id, body),
+            remove: (id) => media.remove(id),
+            swapSlot: (postId, body) => swapSlot({ postId, ...body }),
+          },
+        }
+      : {}),
     brand: brandInfo,
     nextWeekStart: () => runtime.nextWeekStart(),
     async ping() {

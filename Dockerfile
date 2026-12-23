@@ -28,6 +28,11 @@ COPY --from=build /app/apps/server/dist apps/server/dist
 COPY apps/server/prompts apps/server/prompts
 # Platform limits: the drafter reads the same file as the skills' linter.
 COPY skills/_lib/platforms.json skills/_lib/platforms.json
+# The media library (MEDIA_DIR); docker-compose.yml mounts a volume here. Owned by node so a
+# new named volume starts writable. sharp brings its own libvips (the linuxmusl build from the
+# lockfile) and HEIC is decoded in WebAssembly, so no system packages are needed.
+RUN mkdir -p /data/media && chown node:node /data/media
+ENV MEDIA_DIR=/data/media
 WORKDIR /app/apps/server
 USER node
 EXPOSE 3000

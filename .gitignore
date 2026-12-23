@@ -8,3 +8,5 @@ dist/
 # Local copies of the example configs: they describe a real deployment.
 /models.yaml
 /sources.yaml
+# The local media library (MEDIA_DIR's default).
+/data/

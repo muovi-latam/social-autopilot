@@ -2,6 +2,9 @@ import type { ColumnType, Generated } from 'kysely';
 import type {
   ApprovalDecision,
   DraftRunStatus,
+  MediaItemSource,
+  MediaKind,
+  MediaMime,
   PlanRunStatus,
   Platform,
   PostFormat,
@@ -188,6 +191,45 @@ export interface DraftRunsTable {
   finished_at: Timestamp | null;
 }
 
+export interface MediaItemsTable {
+  id: Generated<string>;
+  brand_id: string;
+  kind: MediaKind;
+  mime: MediaMime;
+  size_bytes: ColumnType<string, string | number, string | number>;
+  width: number | null;
+  height: number | null;
+  duration_seconds: ColumnType<string | null, string | number | null, string | number | null>;
+  sha256: string;
+  storage_key: string;
+  thumb_key: string | null;
+  tags: ColumnType<string[], string[] | undefined, string[]>;
+  description: string | null;
+  alt: string | null;
+  source: MediaItemSource;
+  ai_provider: string | null;
+  ai_model: string | null;
+  people_visible: Generated<boolean>;
+  consent_recorded_by: string | null;
+  consent_recorded_at: Timestamp | null;
+  consent_scope: string | null;
+  uploaded_by: string;
+  created_at: CreatedAt;
+  updated_at: Timestamp;
+  deleted_at: Timestamp | null;
+  usable: ColumnType<boolean, never, never>;
+  search: ColumnType<string, never, never>;
+}
+
+export interface MediaUsagesTable {
+  post_version_id: string;
+  post_id: string;
+  slot_index: number;
+  slot: string;
+  media_id: string;
+  created_at: CreatedAt;
+}
+
 export interface Database {
   brands: BrandsTable;
   signals: SignalsTable;
@@ -202,4 +244,6 @@ export interface Database {
   source_runs: SourceRunsTable;
   team_notes: TeamNotesTable;
   draft_runs: DraftRunsTable;
+  media_items: MediaItemsTable;
+  media_usages: MediaUsagesTable;
 }

@@ -47,7 +47,7 @@ The whole system in one page. The detailed design is in [design.md](design.md); 
 ## Visual style
 - Brand kit templates: colours, fonts, logo placement, text slots with max characters, safe areas per platform.
 - Rendering on the server (images, carousels, short videos with captions and voice); one consistent photo style prompt per brand.
-- Real photos first (your uploads library, tagged), AI images as fallback, always labelled as AI.
+- Real photos first (your uploads library, tagged, with the consent of the people in them), AI images as fallback, always labelled as AI. Uploads are cleaned of their metadata (GPS position, device) on the way in; a library photo a draft uses is fixed in that version, and swapping it makes a new version.
 - Quality check on the rendered image: headline size readable on a phone, contrast, one idea per frame.
 
 ## Per platform

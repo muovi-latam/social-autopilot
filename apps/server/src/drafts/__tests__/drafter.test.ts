@@ -157,7 +157,14 @@ describeWithDb('drafter', () => {
       versionNumber: 1,
       templateId: 'tips-carousel',
       createdBy: 'drafter',
-      checks: [],
+      // The cover asks for a library photo and this brand's library is empty.
+      checks: [
+        expect.objectContaining({
+          code: 'no_library_match',
+          severity: 'warning',
+          where: 'cover media',
+        }),
+      ],
       generation: { promptVersion: 'draft.v1', draftRunId: run.id, retried: false },
     });
     expect(instagram.content.text).toBe(

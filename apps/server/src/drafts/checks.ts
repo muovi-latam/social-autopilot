@@ -72,7 +72,10 @@ export function disclosureConditions(
   format: PostFormat,
   content: PostContent,
 ): DisclosureCondition[] {
-  const generates = (content.mediaPlan?.slots ?? []).some((slot) => slot.source === 'generate');
+  // A generated picture, or a library item that was itself AI-generated.
+  const generates = (content.mediaPlan?.slots ?? []).some(
+    (slot) => slot.source === 'generate' || slot.resolved?.source === 'ai_generated',
+  );
   if (!generates) return [];
   return [format === 'video' ? 'ai_video' : 'ai_image'];
 }

@@ -2,7 +2,7 @@
 
 A self-hosted system that plans, drafts and publishes a business's social media every week, from what is actually happening in that business and its market.
 
-> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters, the weekly planner with topic approval and drafting (one post per platform, with the deterministic checks) are in place; rendering media, the model-based checks and publishing are not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
+> **Status: early development.** The brand-kit format, the data model, the weekly budget, the source plugins, the LLM adapters, the weekly planner with topic approval, drafting (one post per platform, with the deterministic checks) and the media library (your own photos first, tagged, with consent) are in place; rendering media, the model-based checks and publishing are not built yet. How the whole system works is in [docs/how-it-works.md](docs/how-it-works.md), the design in [docs/design.md](docs/design.md) and the order of work in [docs/roadmap.md](docs/roadmap.md). Issues and comments on the design are welcome.
 
 ## What it does
 
@@ -42,8 +42,8 @@ Small and mid-sized businesses and product teams that want a steady, useful soci
 | `packages/core` | Domain types, zod schemas, the brand-kit format and `checkRules`. No I/O, except the brand-kit loader exported from `@social-autopilot/core/node`. |
 | `packages/sources` | Source plugins (repository, RSS/Atom feeds, team notes) and `runSource`, the wrapper that applies the secret scanner, PII guard and length caps to every signal. See its [README](packages/sources/README.md). |
 | `packages/llm` | One interface for text (with tool calling), image, video (job-based: submit, poll, cancel) and speech models; `fetch`-only adapters for Anthropic, Google Gemini (text, images, Omni video, speech) and any OpenAI-compatible endpoint, plus OpenAI images, fal.ai, Replicate, Runway, ElevenLabs, a generic HTTP adapter configured in YAML and `none` (fall back to the media library); checked media downloads; the price table, the budget hook every paid call goes through, step routing from `models.example.yaml` and `dataBlock` for untrusted text. |
-| `apps/server` | Fastify HTTP API (`src/index.ts`), the pg-boss worker (`src/worker.ts`), the weekly planner (`src/planner`), the drafter and its checks (`src/drafts`), prompts in `prompts/`, source collection (`src/sources`) and the Postgres migrations (`src/db/migrations`). |
-| `apps/web` | Vite + React + Tailwind web app: the week's topics to approve, the drafts, and the calendar. |
+| `apps/server` | Fastify HTTP API (`src/index.ts`), the pg-boss worker (`src/worker.ts`), the weekly planner (`src/planner`), the drafter and its checks (`src/drafts`), the media library (`src/media`: upload checks, local and S3 storage), prompts in `prompts/`, source collection (`src/sources`) and the Postgres migrations (`src/db/migrations`). |
+| `apps/web` | Vite + React + Tailwind web app: the week's topics to approve, the drafts, the media library, and the calendar. |
 | `brands/example` | A fictional brand kit (Acme Plumbing) to copy from. |
 
 ### Run everything in Docker
@@ -105,9 +105,21 @@ Every AI and paid data call is logged in `cost_entries` with its provider, model
 2. **Plan.** On Thursday at 09:00 (`WEEKLY_PLAN_CRON`, in `PLAN_TIMEZONE`) the worker plans next week: the `plan` model reads the brand kit, the last four weeks of topics with the decisions and notes people gave, and the signals of the two weeks before, and proposes 5 to 9 topics through a `propose_topics` tool. Each topic names its format, audience, platforms, day, the signals it is based on and why it belongs in that week. The system prompt is a versioned file (`apps/server/prompts/plan.v1.md`); everything from outside the code sits in marked data blocks.
 3. **Review.** Cited ids the model was not given are dropped and the topic flagged; a topic citing no signal is kept only if marked evergreen; the brand rules run on the title and angle and violations are shown next to the topic. Topics are stored as `proposed`.
 4. **Approve.** On the Topics page a person approves, rejects (with a note the next plan reads) or edits each proposed topic. Only approved topics are drafted.
-5. **Draft.** Within a minute of an approval (`DRAFT_SWEEP_CRON`) the worker drafts one post per platform the topic lists, with the `draft` model and a `write_post` tool: the text, the title (YouTube), the thread (X), the slides (carousels), hashtags, and a media plan: a template from the brand kit and, per media slot, a photo from the brand's library, an AI image to generate, or none, with alt text. Only the plan is stored: nothing is rendered or generated yet. The system prompt is `prompts/draft.v1.md` with the platform's guidance from `prompts/platforms/`, distilled from the skills; the brand kit, the topic and its signals sit in data blocks.
+5. **Draft.** Within a minute of an approval (`DRAFT_SWEEP_CRON`) the worker drafts one post per platform the topic lists, with the `draft` model and a `write_post` tool: the text, the title (YouTube), the thread (X), the slides (carousels), hashtags, and a media plan: a template from the brand kit and, per media slot, a photo from the brand's library, an AI image to generate, or none, with alt text. Each `library` slot gets the best usable photo from the brand's media library before the version is stored (see below); nothing is rendered or generated yet. The system prompt is `prompts/draft.v1.md` with the platform's guidance from `prompts/platforms/`, distilled from the skills; the brand kit, the topic and its signals sit in data blocks.
 6. **Check.** Each draft is checked at once, without a model: the platform limits from `skills/_lib/platforms.json` (the file the skills' linter reads; a verified limit is an error, an unverified one a warning), the template's slide range, the brand rules (with the AI disclosure when the plan generates media), `{{...}}` placeholders left in, and every number, price, percentage or date not found in the cited signals ("check figure"), and quotes not found in them. A draft that breaks a hard limit goes back to the model once with the problems; a second miss is stored with its flags, never trimmed. The checks are stored with the version.
 7. **Redraft.** On the Drafts page a person reads the drafts of each topic side by side and asks for a new version in plain words ("make the hook shorter"). The instruction is stored on the new version, and a new version sends an approved post back to draft.
+
+### Media library
+
+Upload the business's own photos and clips on the Library page (or `POST /media`). The drafter uses them before any AI picture.
+
+- **Checked and cleaned.** The type is read from the file's first bytes, never its name: JPEG, PNG, WebP and HEIC images, MP4 and MOV videos; anything else is refused, and so are animations, files with data after their end, and pictures over 100 megapixels. Images are decoded and encoded again (with [sharp](https://sharp.pixelplumbing.com)), which removes all metadata (EXIF with the GPS position and the device, XMP, comments) after turning the picture upright; HEIC becomes JPEG. In videos, the metadata boxes (`udta`, `meta`: the place and the device) are emptied without moving any offset. Images get a 480 px WebP thumbnail; videos have none.
+- **Stored once.** Files are kept by content address (their SHA-256) on the local disk (`MEDIA_DIR`) or in S3-compatible storage; the same file uploaded twice to a brand is one item.
+- **Tagged.** Free-text tags (lower-cased), a description and alt text, all searchable (Postgres full-text search, `simple` configuration, plus tag overlap; no embeddings).
+- **Source.** `own`, `stock_licensed` or `ai_generated`; an AI-generated item always names its provider and model, and a post using it needs the brand's AI disclosure.
+- **Consent.** An item where people can be recognised cannot go into a post until someone records their consent (who, when, the scope). The code and the database both refuse it; withdrawing consent sends approved and scheduled posts that use the item back to draft.
+- **In drafts.** Each `library` slot gets the best usable match that another topic has not used in the last `MEDIA_REUSE_DAYS` days; the choice is stored on the slot in the version (`resolved`). A slot with no match is flagged `no library match`. A `generate` slot with a strong library match gets a suggestion in the checks, never a silent swap. On the Drafts page a person can swap the photo of any slot: that writes a new version, with no model call.
+- **Deleting** hides an item from the library and from drafting; versions that used it keep pointing at it. It is refused while a scheduled or published post uses the item.
 
 Every drafting run is recorded in `draft_runs`, with each platform's outcome (drafted, failed, refused or skipped); a budget refusal stops the run and is shown on the Drafts page. The worker drafts a topic once; after a failure or a refusal it waits for a person to press "Draft now" (`POST /topics/:id/draft`), which drafts only the platforms without a post.
 
@@ -128,6 +140,13 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `GET /posts/:id` | One post with its versions, their checks and approvals |
 | `POST /topics/:id/draft` | Draft the approved topic's platforms that have no post yet, now; returns the run (`succeeded`, `partial`, `refused` or `failed`, with the reason). 409 when the topic is not approved, is being drafted or has every draft |
 | `POST /posts/:id/redraft` | `{ instruction, requestedBy }`: a new version from the instruction; returns the run and the post (null when refused or failed) |
+| `POST /media` | Upload one file (multipart: `file`, `uploadedBy`, `tags`, `alt`, `description`, `source`, `peopleVisible`, `consentRecordedBy`, `consentScope`, `aiProvider`, `aiModel`); 201, or 200 with `duplicate: true` when the brand already has it. 415 for a type not accepted, 413 over the cap, 422 for an animation or a broken file |
+| `GET /media` | The library: `q`, `tag`, `kind`, `source`, `usable`, `includeDeleted`, `limit`, `offset`; returns the items and the total |
+| `GET /media/:id` | One item |
+| `GET /media/:id/file`, `GET /media/:id/thumb` | The stored file or its thumbnail, with its stored type, `inline`, `nosniff`, and byte ranges for video |
+| `PATCH /media/:id` | `{ tags?, description?, alt?, peopleVisible?, consent?: { recordedBy, scope? } \| null }`; returns the item and the posts sent back to draft |
+| `DELETE /media/:id` | Soft delete; 409 while a scheduled or published post uses the item |
+| `POST /posts/:id/media` | `{ slotIndex, mediaId, requestedBy }`: put a library item in a slot of the latest version, as a new version |
 | `POST /plan/run` | `{ weekStart?, force? }`: plan now; returns the run (`succeeded`, `refused` or `failed`, with the reason) |
 | `GET /plan/runs?weekStart=` | The week's plan runs, newest first |
 | `POST /notes` / `GET /notes` | Add a team note `{ text, createdBy, observedAt?, kind?, url?, tags? }` / list the latest |
@@ -146,6 +165,12 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `WEEKLY_PLAN_CRON` | `0 9 * * 4` | When the planner runs (it plans next week) |
 | `DRAFT_SWEEP_CRON` | `* * * * *` | How often the worker drafts newly approved topics |
 | `PLAN_TIMEZONE` | `UTC` | IANA time zone of both schedules; weeks still start Monday 00:00 UTC |
+| `MEDIA_STORE` | `local` | Where library files live: `local` or `s3` |
+| `MEDIA_DIR` | `data/media` (`/data/media` in Docker, a volume) | The library's folder when `MEDIA_STORE=local` |
+| `MEDIA_MAX_IMAGE_MB` / `MEDIA_MAX_VIDEO_MB` | `25` / `200` | Upload caps |
+| `MEDIA_REUSE_DAYS` | `21` | A library item used by a post is not picked again by the drafter for another topic within this many days |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` (`us-east-1`), `S3_PATH_STYLE` (`true`), `S3_PREFIX` | | S3-compatible storage (AWS S3, Cloudflare R2, MinIO…) for `MEDIA_STORE=s3` |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_SESSION_TOKEN` | | Its keys, from the environment (`.env`) only |
 
 Relative paths are read from the repository root. Model and source keys are named in the config files (`apiKeyEnv`, `secretsEnv`) and read from the environment, never from the files: `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` for the example models, `GITHUB_TOKEN` for the example repository source. A step or source whose key is missing fails on its own with a message that names the variable; the server still starts.
 

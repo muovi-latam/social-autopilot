@@ -4,16 +4,15 @@ import { fetchBrand, fetchBudget } from './api';
 import { BudgetBadge } from './BudgetBadge';
 import { CalendarPage } from './CalendarPage';
 import { DraftsPage } from './DraftsPage';
+import { LibraryPage } from './LibraryPage';
 import { TopicsPage } from './TopicsPage';
 
-type Page = 'topics' | 'drafts' | 'calendar';
+type Page = 'topics' | 'drafts' | 'library' | 'calendar';
+
+const PAGES: readonly Page[] = ['topics', 'drafts', 'library', 'calendar'];
 
 const pageFromHash = (): Page =>
-  window.location.hash === '#/calendar'
-    ? 'calendar'
-    : window.location.hash === '#/drafts'
-      ? 'drafts'
-      : 'topics';
+  PAGES.find((page) => window.location.hash === `#/${page}`) ?? 'topics';
 
 /** Header (brand, budget, navigation) and the current page. */
 export function App() {
@@ -67,12 +66,14 @@ export function App() {
           <nav aria-label="Main" className="flex gap-4">
             {link('topics', 'Topics')}
             {link('drafts', 'Drafts')}
+            {link('library', 'Library')}
             {link('calendar', 'Calendar')}
           </nav>
         </div>
       </header>
       {page === 'topics' && <TopicsPage brand={brand} onSpend={refreshBudget} />}
       {page === 'drafts' && <DraftsPage onSpend={refreshBudget} />}
+      {page === 'library' && <LibraryPage />}
       {page === 'calendar' && <CalendarPage />}
     </>
   );

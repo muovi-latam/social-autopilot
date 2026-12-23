@@ -29,6 +29,22 @@ export type Slide = z.infer<typeof slideSchema>;
 export const mediaSourceSchema = z.enum(['library', 'generate', 'none']);
 export type MediaSource = z.infer<typeof mediaSourceSchema>;
 
+/**
+ * The library item chosen for a slot (issue #27). Written with the version, never changed:
+ * swapping it makes a new version. `source` is the item's own source at the time, so a post
+ * using an `ai_generated` item gets the AI disclosure check.
+ */
+export const resolvedMediaSchema = z.object({
+  mediaId: uuid,
+  kind: z.enum(['image', 'video']),
+  source: z.enum(['own', 'stock_licensed', 'ai_generated']),
+  /** The library search score (0 to 1); null when a person picked the item. */
+  score: z.number().min(0).max(1).nullable(),
+  /** `drafter`, or the person who picked it. */
+  chosenBy: z.string(),
+});
+export type ResolvedMedia = z.infer<typeof resolvedMediaSchema>;
+
 export const mediaSlotPlanSchema = z.object({
   /** Which slot of the template: `image`, `slide-1`, `cover`… */
   slot: z.string().min(1),
@@ -37,6 +53,8 @@ export const mediaSlotPlanSchema = z.object({
   prompt: z.string().nullable().default(null),
   /** Alt text for the finished picture; null only for a text-only slot. */
   alt: z.string().nullable().default(null),
+  /** The library item in this slot; absent while unresolved (and for generate/none slots). */
+  resolved: resolvedMediaSchema.optional(),
 });
 export type MediaSlotPlan = z.infer<typeof mediaSlotPlanSchema>;
 
@@ -58,7 +76,10 @@ export type MediaPlan = z.infer<typeof mediaPlanSchema>;
  * - `brand_rule`, `missing_disclosure`: the brand's rules.yaml (core `checkRules`);
  * - `placeholder`: a `{{...}}` left unresolved;
  * - `check_figure`: a number, price, percentage or date not found in the cited signals;
- * - `check_quote`: a quotation not found in the cited signals.
+ * - `check_quote`: a quotation not found in the cited signals;
+ * - `no_library_match`: a `library` slot found no usable item in the brand's library;
+ * - `library_suggestion`: a `generate` slot has a strong match in the library (a real photo
+ *   is preferred; the item is suggested, never swapped in silently).
  */
 export const draftCheckCodeSchema = z.enum([
   'length',
@@ -72,6 +93,8 @@ export const draftCheckCodeSchema = z.enum([
   'placeholder',
   'check_figure',
   'check_quote',
+  'no_library_match',
+  'library_suggestion',
 ]);
 export type DraftCheckCode = z.infer<typeof draftCheckCodeSchema>;
 
@@ -83,6 +106,8 @@ export const draftCheckSchema = z.object({
   where: z.string(),
   message: z.string(),
   match: z.string().optional(),
+  /** The library item a `library_suggestion` points to. */
+  mediaId: uuid.optional(),
   /**
    * A verified platform limit or the template's limit is broken. The drafter asks the model
    * once more with the problems; a second miss is kept and flagged, never trimmed.

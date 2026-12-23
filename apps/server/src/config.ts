@@ -38,6 +38,10 @@ const timeZone = z
     }
   }, 'not a known IANA time zone');
 
+/** An optional setting; an empty value (as docker-compose passes an unset one) means unset. */
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   PORT: z.coerce.number().int().positive().default(3000),
@@ -72,6 +76,26 @@ const envSchema = z.object({
   AI_ENABLED: booleanFlag.default(true),
   /** Per-step kill switches: the steps listed are refused, e.g. `plan,draft`. */
   AI_DISABLED_STEPS: stepList.default([]),
+  /** Where the media library keeps its files: `local` (MEDIA_DIR) or `s3` (S3_*). */
+  MEDIA_STORE: z.enum(['local', 's3']).default('local'),
+  /** The library's folder for `MEDIA_STORE=local`; relative to the repository root. */
+  MEDIA_DIR: z.string().trim().min(1).default('data/media'),
+  /** Upload caps, in megabytes. */
+  MEDIA_MAX_IMAGE_MB: z.coerce.number().positive().max(500).default(25),
+  MEDIA_MAX_VIDEO_MB: z.coerce.number().positive().max(2000).default(200),
+  /** A library item used by a post is not picked again by the drafter for this many days. */
+  MEDIA_REUSE_DAYS: z.coerce.number().int().min(0).max(365).default(21),
+  /**
+   * S3-compatible storage (`MEDIA_STORE=s3`). The keys are read from S3_ACCESS_KEY_ID and
+   * S3_SECRET_ACCESS_KEY (and S3_SESSION_TOKEN for temporary ones), never from a file.
+   */
+  S3_ENDPOINT: optional(z.string().trim().url()),
+  S3_BUCKET: optional(z.string().trim().min(1)),
+  S3_REGION: z.string().trim().min(1).default('us-east-1'),
+  /** `true` (default): endpoint/bucket/key, as MinIO and R2 expect. `false`: bucket.endpoint/key. */
+  S3_PATH_STYLE: booleanFlag.default(true),
+  /** Prepended to every object key, e.g. `social-autopilot/`. */
+  S3_PREFIX: optional(z.string().trim()),
 });
 
 export type Config = z.infer<typeof envSchema>;

@@ -9,8 +9,17 @@ import type { Database } from './db/types.js';
 import { createStoreBudget } from './llm/budget.js';
 import type { StepModelSet } from './llm/models.js';
 import { loadStepModels, textModel } from './llm/models.js';
-import type { DraftTopicRequest, DrafterDeps, RedraftRequest } from './drafts/drafter.js';
-import { draftApprovedTopics, draftTopic, redraftPost } from './drafts/drafter.js';
+import type {
+  DraftTopicRequest,
+  DrafterDeps,
+  RedraftRequest,
+  SwapSlotRequest,
+} from './drafts/drafter.js';
+import { draftApprovedTopics, draftTopic, redraftPost, swapSlotMedia } from './drafts/drafter.js';
+import { mediaStoreFromConfig, uploadLimitsFromConfig } from './media/config.js';
+import type { MediaLibrary } from './media/library.js';
+import { createMediaLibrary } from './media/library.js';
+import type { MediaStore } from './media/store.js';
 import type { PlatformLimits } from './drafts/platformLimits.js';
 import { PLATFORMS_FILE, loadPlatformLimits } from './drafts/platformLimits.js';
 import type { PlanRequest, PlanResult } from './planner/planner.js';
@@ -44,6 +53,10 @@ export interface Runtime {
   redraft(request: RedraftRequest): Promise<{ run: DraftRun; post: PostDetail | null }>;
   /** The worker's sweep: drafts approved topics of this week on that were never tried. */
   draftApproved(now?: Date): Promise<DraftRun[]>;
+  /** The brand's photos and clips (issue #27). */
+  media: MediaLibrary;
+  /** Puts a library item in one media slot of a post: a new version, no model call. */
+  swapSlot(request: SwapSlotRequest): Promise<PostDetail>;
 }
 
 export interface RuntimeOptions {
@@ -54,6 +67,8 @@ export interface RuntimeOptions {
   fetch?: typeof fetch;
   /** The platform limits file; skills/_lib/platforms.json by default. */
   platformsFile?: string;
+  /** The media store; built from MEDIA_STORE and its settings by default. */
+  mediaStore?: MediaStore;
 }
 
 export async function createRuntime(
@@ -89,8 +104,14 @@ export async function createRuntime(
       return limits;
     },
     model: () => textModel(models, 'draft'),
+    mediaReuseDays: config.MEDIA_REUSE_DAYS,
     log,
   };
+  const media = createMediaLibrary({
+    db,
+    store: options.mediaStore ?? mediaStoreFromConfig(config, env, warn),
+    limits: uploadLimitsFromConfig(config),
+  });
   for (const slug of Object.keys(sources.brands)) {
     if (slug !== brand.brand.slug) {
       warn(
@@ -137,5 +158,7 @@ export async function createRuntime(
     draft: (request) => draftTopic(drafter, request),
     redraft: (request) => redraftPost(drafter, request),
     draftApproved: (now = new Date()) => draftApprovedTopics(drafter, weekStartOf(now)),
+    media,
+    swapSlot: (request) => swapSlotMedia(drafter, request),
   };
 }

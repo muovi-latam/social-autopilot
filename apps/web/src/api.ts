@@ -1,4 +1,12 @@
 import type {
+  MediaItem,
+  MediaListQuery,
+  MediaListResponse,
+  PostDetail,
+  SwapSlotBody,
+  UpdateMediaInput,
+  UpdateMediaResponse,
+  UploadMediaResponse,
   BrandInfo,
   BudgetStatus,
   DraftRun,
@@ -13,6 +21,11 @@ import type {
   UpdateTopicInput,
 } from '@social-autopilot/core';
 import {
+  mediaItemSchema,
+  mediaListResponseSchema,
+  postDetailSchema,
+  updateMediaResponseSchema,
+  uploadMediaResponseSchema,
   brandInfoSchema,
   budgetStatusSchema,
   draftRunResponseSchema,
@@ -36,9 +49,11 @@ export class ApiError extends Error {
 }
 
 async function request(path: string, init: RequestInit = {}): Promise<unknown> {
+  // A FormData body sets its own multipart content type, with the boundary.
+  const isJson = init.body !== undefined && !(init.body instanceof FormData);
   const response = await fetch(`/api${path}`, {
     ...init,
-    headers: init.body ? { 'content-type': 'application/json', ...init.headers } : init.headers,
+    headers: isJson ? { 'content-type': 'application/json', ...init.headers } : init.headers,
   });
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
@@ -104,4 +119,59 @@ export async function draftTopic(topicId: string): Promise<DraftRun> {
 
 export async function redraftPost(postId: string, body: RedraftBody): Promise<RedraftResponse> {
   return redraftResponseSchema.parse(await request(`/posts/${postId}/redraft`, json('POST', body)));
+}
+
+// --- Media library -----------------------------------------------------------------
+
+export const mediaFileUrl = (id: string) => `/api/media/${id}/file`;
+export const mediaThumbUrl = (id: string) => `/api/media/${id}/thumb`;
+
+export async function fetchMedia(
+  query: MediaListQuery = {},
+  signal?: AbortSignal,
+): Promise<MediaListResponse> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== '') params.set(key, String(value));
+  }
+  return mediaListResponseSchema.parse(await request(`/media?${params}`, { signal }));
+}
+
+export interface UploadFields {
+  uploadedBy: string;
+  tags?: string;
+  alt?: string;
+  description?: string;
+  source?: 'own' | 'stock_licensed';
+  peopleVisible?: boolean;
+  consentRecordedBy?: string;
+  consentScope?: string;
+}
+
+export async function uploadMedia(file: File, fields: UploadFields): Promise<UploadMediaResponse> {
+  const body = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined && value !== '') body.append(key, String(value));
+  }
+  body.append('file', file); // after the fields
+  return uploadMediaResponseSchema.parse(await request('/media', { method: 'POST', body }));
+}
+
+export async function updateMedia(
+  id: string,
+  patch: UpdateMediaInput,
+): Promise<UpdateMediaResponse> {
+  return updateMediaResponseSchema.parse(await request(`/media/${id}`, json('PATCH', patch)));
+}
+
+export async function deleteMedia(id: string): Promise<MediaItem> {
+  const body = (await request(`/media/${id}`, { method: 'DELETE' })) as { item: unknown };
+  return mediaItemSchema.parse(body.item);
+}
+
+export async function swapSlotMedia(postId: string, body: SwapSlotBody): Promise<PostDetail> {
+  const response = (await request(`/posts/${postId}/media`, json('POST', body))) as {
+    post: unknown;
+  };
+  return postDetailSchema.parse(response.post);
 }

@@ -20,6 +20,8 @@ import type {
   UpdateTopicInput,
 } from '@social-autopilot/core';
 import { runPlanBodySchema, weekStartSchema } from '@social-autopilot/core';
+import type { MediaRoutesDeps } from './media/routes.js';
+import { registerMediaRoutes } from './media/routes.js';
 import type { SourceRunSummary } from './sources/collect.js';
 import { StoreError } from './store/errors.js';
 
@@ -52,7 +54,19 @@ export interface AppDeps {
   getPost(postId: string): Promise<PostDetail | null>;
   draftTopic(topicId: string): Promise<DraftRun>;
   redraftPost(postId: string, body: RedraftBody): Promise<RedraftResponse>;
+  /** The media library (issue #27); its routes are registered only when it is given. */
+  media?: MediaRoutesDeps;
 }
+
+/**
+ * Postgres errors raised by the database's own rules (the triggers of migrations 0001 and
+ * 0005): a write the code should have refused first. Reported as a conflict, not a crash.
+ */
+const RULE_VIOLATIONS = new Set(['23514', '23001']);
+const ruleViolation = (error: unknown) =>
+  typeof error === 'object' &&
+  error !== null &&
+  RULE_VIOLATIONS.has((error as { code?: string }).code ?? '');
 
 const STATUS: Record<StoreError['code'], number> = {
   not_found: 404,
@@ -71,6 +85,13 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof StoreError) {
       return reply.code(STATUS[error.code]).send({ error: error.message, code: error.code });
+    }
+    if (error instanceof Error && error.name === 'MediaStoreError') {
+      app.log.error(error);
+      return reply.code(503).send({ error: error.message, code: 'unavailable' });
+    }
+    if (ruleViolation(error)) {
+      return reply.code(409).send({ error: (error as Error).message, code: 'conflict' });
     }
     if (error instanceof ZodError) {
       const problems = error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
@@ -192,6 +213,11 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
     );
     return { runs };
   });
+
+  // --- Media library (issue #27) ---------------------------------------------------
+
+  const media = deps.media;
+  if (media) app.register(async (scope) => registerMediaRoutes(scope, media, brandIdOf));
 
   // --- Team notes and sources ----------------------------------------------------
 

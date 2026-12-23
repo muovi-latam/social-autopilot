@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import type {
+  MediaSlotPlan,
   DraftCheck,
   DraftRun,
   DraftTopic,
@@ -9,7 +10,9 @@ import type {
   SignalRef,
 } from '@social-autopilot/core';
 import { addDays, plannedTopicPayloadSchema, weekStartOf } from '@social-autopilot/core';
-import { draftTopic, fetchDrafts, redraftPost } from './api';
+import { draftTopic, fetchDrafts, redraftPost, swapSlotMedia } from './api';
+import { MediaPicker } from './MediaPicker';
+import { MediaThumb } from './MediaThumb';
 
 const REVIEWER_KEY = 'social-autopilot.reviewer';
 
@@ -329,7 +332,11 @@ function PostDraft({
         </span>
       </div>
 
-      {latest ? <VersionBody version={latest} /> : <p className="text-slate-500">No version.</p>}
+      {latest ? (
+        <VersionBody version={latest} post={post} reviewer={reviewer} onChange={onChange} />
+      ) : (
+        <p className="text-slate-500">No version.</p>
+      )}
 
       <form className="mt-auto grid gap-2" onSubmit={(e) => void redraft(e)}>
         <label htmlFor={`${id}-instruction`} className="text-sm font-medium">
@@ -392,7 +399,32 @@ function PostDraft({
   );
 }
 
-function VersionBody({ version }: { version: PostVersion }) {
+interface SlotActions {
+  post: PostDetail;
+  reviewer: string;
+  onChange: () => Promise<void>;
+}
+
+/**
+ * Puts a library item in one slot: a new version by the reviewer (no model call). Returns an
+ * error message, or null.
+ */
+async function swap(actions: SlotActions, slotIndex: number, mediaId: string) {
+  if (!actions.reviewer.trim()) return 'Enter your name or e-mail above first.';
+  try {
+    await swapSlotMedia(actions.post.id, {
+      slotIndex,
+      mediaId,
+      requestedBy: actions.reviewer.trim(),
+    });
+    await actions.onChange();
+    return null;
+  } catch (e) {
+    return errorText(e);
+  }
+}
+
+function VersionBody({ version, ...actions }: { version: PostVersion } & SlotActions) {
   const { content } = version;
   const plan = content.mediaPlan;
   return (
@@ -427,23 +459,93 @@ function VersionBody({ version }: { version: PostVersion }) {
         <div>
           <p className="font-medium">Media plan: {plan.templateId ?? 'text only'}</p>
           {plan.slots.length > 0 && (
-            <ul className="ml-5 list-disc">
+            <ul className="mt-1 space-y-2">
               {plan.slots.map((slot, i) => (
                 <li key={`${slot.slot}-${i}`}>
-                  {slot.slot}:{' '}
-                  {slot.source === 'library'
-                    ? `own photo, “${slot.query ?? ''}”`
-                    : slot.source === 'generate'
-                      ? `AI-generated, “${slot.prompt ?? ''}”`
-                      : 'no picture'}
-                  {slot.alt && <span className="text-slate-500"> (alt: {slot.alt})</span>}
+                  <MediaSlot slot={slot} index={i} {...actions} />
                 </li>
               ))}
             </ul>
           )}
         </div>
       )}
-      <Checks checks={version.checks} />
+      <Checks checks={version.checks} slots={plan?.slots ?? []} {...actions} />
+    </div>
+  );
+}
+
+/** One media slot: the library photo in it (with a swap), or what will fill it. */
+function MediaSlot({
+  slot,
+  index,
+  ...actions
+}: { slot: MediaSlotPlan; index: number } & SlotActions) {
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const editable = actions.post.status !== 'published' && slot.source !== 'none';
+
+  const pick = async (mediaId: string) => {
+    setBusy(true);
+    setError(await swap(actions, index, mediaId));
+    setBusy(false);
+    setPicking(false);
+  };
+
+  return (
+    <div className="flex gap-2">
+      {slot.resolved && (
+        <MediaThumb
+          id={slot.resolved.mediaId}
+          kind={slot.resolved.kind}
+          alt={slot.alt}
+          className="h-16 w-16 shrink-0 rounded object-cover"
+        />
+      )}
+      <div className="min-w-0 flex-1">
+        <p>
+          <span className="font-medium">{slot.slot}:</span>{' '}
+          {slot.resolved
+            ? `library ${slot.resolved.kind}${
+                slot.resolved.source === 'ai_generated'
+                  ? ' (AI-generated, needs the disclosure)'
+                  : ''
+              }, ${
+                slot.resolved.chosenBy === 'drafter'
+                  ? `matched “${slot.query ?? ''}”`
+                  : `picked by ${slot.resolved.chosenBy}`
+              }`
+            : slot.source === 'library'
+              ? `own photo wanted, “${slot.query ?? ''}”: no library match yet`
+              : slot.source === 'generate'
+                ? `AI-generated, “${slot.prompt ?? ''}”`
+                : 'no picture'}
+        </p>
+        {slot.alt && <p className="text-slate-500">Alt: {slot.alt}</p>}
+        {editable && !picking && (
+          <button type="button" className="text-xs underline" onClick={() => setPicking(true)}>
+            {slot.resolved
+              ? 'Swap'
+              : slot.source === 'generate'
+                ? 'Use a library photo instead'
+                : 'Pick from the library'}
+          </button>
+        )}
+        {picking && (
+          <MediaPicker
+            initialQuery={slot.query ?? slot.prompt ?? ''}
+            {...(actions.post.format === 'video' ? {} : { kind: 'image' as const })}
+            busy={busy}
+            onPick={(item) => void pick(item.id)}
+            onCancel={() => setPicking(false)}
+          />
+        )}
+        {error && (
+          <p role="alert" className="text-red-700">
+            {error}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -454,9 +556,28 @@ const CHECK_LABEL: Partial<Record<DraftCheck['code'], string>> = {
   missing_disclosure: 'Missing disclosure',
   brand_rule: 'Brand rule',
   placeholder: 'Placeholder',
+  no_library_match: 'No library match',
+  library_suggestion: 'Real photo available',
 };
 
-function Checks({ checks }: { checks: DraftCheck[] }) {
+function Checks({
+  checks,
+  slots,
+  ...actions
+}: { checks: DraftCheck[]; slots: MediaSlotPlan[] } & SlotActions) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** The slot a media check is about (`where` is "<slot> media"). */
+  const slotIndexOf = (check: DraftCheck) =>
+    slots.findIndex((s) => `${s.slot} media` === check.where);
+  const applySuggestion = async (check: DraftCheck) => {
+    const index = slotIndexOf(check);
+    if (index < 0 || !check.mediaId) return;
+    setBusy(true);
+    setError(await swap(actions, index, check.mediaId));
+    setBusy(false);
+  };
+
   if (checks.length === 0) {
     return <p className="text-green-800">✓ No problems found by the checks.</p>;
   }
@@ -477,8 +598,34 @@ function Checks({ checks }: { checks: DraftCheck[] }) {
           </span>{' '}
           ({check.where}) {check.message}
           {check.match && <> “{check.match}”</>}
+          {check.code === 'library_suggestion' &&
+            check.mediaId &&
+            slotIndexOf(check) >= 0 &&
+            actions.post.status !== 'published' && (
+              <span className="mt-1 flex items-center gap-2">
+                <MediaThumb
+                  id={check.mediaId}
+                  kind="image"
+                  alt={null}
+                  className="h-12 w-12 rounded object-cover"
+                />
+                <button
+                  type="button"
+                  className="rounded border border-amber-900 px-2 py-0.5 text-xs disabled:opacity-50"
+                  disabled={busy}
+                  onClick={() => void applySuggestion(check)}
+                >
+                  Use this photo
+                </button>
+              </span>
+            )}
         </li>
       ))}
+      {error && (
+        <li role="alert" className="text-red-700">
+          {error}
+        </li>
+      )}
     </ul>
   );
 }
