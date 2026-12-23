@@ -1,5 +1,5 @@
 import type { Kysely } from 'kysely';
-import type { BrandKit, PlanRun, PlanRunAttempt, Topic } from '@social-autopilot/core';
+import type { BrandKit, PlanRun, PlanRunAttempt, Signal, Topic } from '@social-autopilot/core';
 import { addDays, weekBounds, weekStartSchema } from '@social-autopilot/core';
 import type { Message, TextModel, ToolCall } from '@social-autopilot/llm';
 import {
@@ -89,6 +89,28 @@ const isPermanent = (error: unknown) =>
 const describe = (error: unknown) =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
+/**
+ * What a plan of the week is based on: the signals from two weeks before it to its end, and the
+ * topics of the last four weeks with the decisions and notes people gave (this week's proposed
+ * ones left out, as they are being replaced). The planner and the assistant's brief read the same.
+ */
+export async function planningInputs(
+  db: Kysely<Database>,
+  brandId: string,
+  weekStart: string,
+): Promise<{ signals: Signal[]; history: Topic[] }> {
+  const { start } = weekBounds(weekStart);
+  const signals = await listSignalsObserved(db, brandId, {
+    start: new Date(start.getTime() - SIGNAL_LOOKBACK_DAYS * DAY_MS),
+    end: new Date(start.getTime() + 7 * DAY_MS),
+    limit: MAX_SIGNALS,
+  });
+  const history = (
+    await listTopicsForWeeks(db, brandId, addDays(weekStart, -7 * HISTORY_WEEKS), weekStart)
+  ).filter((topic) => topic.weekStart !== weekStart || topic.status !== 'proposed');
+  return { signals, history };
+}
+
 export async function runPlanner(deps: PlannerDeps, request: PlanRequest): Promise<PlanResult> {
   const { db, brand, kit } = deps;
   const now = deps.now ?? (() => new Date());
@@ -133,15 +155,7 @@ export async function runPlanner(deps: PlannerDeps, request: PlanRequest): Promi
 
   if (!model) return finish({ status: 'failed', reason: modelProblem });
 
-  const { start } = weekBounds(weekStart);
-  const signals = await listSignalsObserved(db, brand.id, {
-    start: new Date(start.getTime() - SIGNAL_LOOKBACK_DAYS * DAY_MS),
-    end: new Date(start.getTime() + 7 * DAY_MS),
-    limit: MAX_SIGNALS,
-  });
-  const history = (
-    await listTopicsForWeeks(db, brand.id, addDays(weekStart, -7 * HISTORY_WEEKS), weekStart)
-  ).filter((topic) => topic.weekStart !== weekStart || topic.status !== 'proposed');
+  const { signals, history } = await planningInputs(db, brand.id, weekStart);
 
   const system = await loadSystemPrompt(PLAN_PROMPT_VERSION);
   const { user, refs } = buildPlanUserMessage({

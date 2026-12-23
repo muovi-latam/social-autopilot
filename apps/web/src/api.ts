@@ -1,4 +1,6 @@
 import type {
+  RedeemApprovalLinkResponse,
+  SetupStatus,
   MarkPostedBody,
   NotPostedBody,
   NotPostedResponse,
@@ -45,6 +47,8 @@ import type {
   UpdateTopicInput,
 } from '@social-autopilot/core';
 import {
+  redeemApprovalLinkResponseSchema,
+  setupStatusSchema,
   notPostedResponseSchema,
   postingHistoryResponseSchema,
   postingKitSchema,
@@ -91,12 +95,20 @@ export class ApiError extends Error {
   }
 }
 
+/** Sent with every request; the server refuses changes without it (requestGuard.ts). */
+const CLIENT_HEADER = 'x-social-autopilot-client';
+
 async function request(path: string, init: RequestInit = {}): Promise<unknown> {
   // A FormData body sets its own multipart content type, with the boundary.
   const isJson = init.body !== undefined && !(init.body instanceof FormData);
+  // The server refuses changes without this header: a page on another website cannot add it.
   const response = await fetch(`/api${path}`, {
     ...init,
-    headers: isJson ? { 'content-type': 'application/json', ...init.headers } : init.headers,
+    headers: {
+      [CLIENT_HEADER]: 'web',
+      ...(isJson ? { 'content-type': 'application/json' } : {}),
+      ...init.headers,
+    },
   });
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
@@ -443,5 +455,17 @@ export async function markNotPosted(
 ): Promise<NotPostedResponse> {
   return notPostedResponseSchema.parse(
     await request(`/posts/${postId}/not-posted`, json('POST', body)),
+  );
+}
+
+// --- Setup and approval links (issue #45) -----------------------------------------------------
+
+export async function fetchSetup(signal?: AbortSignal): Promise<SetupStatus> {
+  return setupStatusSchema.parse(await request('/setup', signal ? { signal } : {}));
+}
+
+export async function redeemApprovalLink(token: string): Promise<RedeemApprovalLinkResponse> {
+  return redeemApprovalLinkResponseSchema.parse(
+    await request('/approval-links/redeem', json('POST', { token })),
   );
 }

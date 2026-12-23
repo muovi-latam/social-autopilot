@@ -2,9 +2,9 @@ import type { Kysely } from 'kysely';
 import type { DraftRun, PostDetail, Proposal, ProposalResponse } from '@social-autopilot/core';
 import { addDays, weekStartOf } from '@social-autopilot/core';
 import type { LoadedBrand } from './brand.js';
-import { bootstrapBrand } from './brand.js';
+import { EXAMPLE_KIT_DIR, bootstrapBrand } from './brand.js';
 import type { BudgetPolicy, Config } from './config.js';
-import { budgetPolicyFrom, isDevelopment } from './config.js';
+import { budgetPolicyFrom, isDevelopment, resolveConfigPath } from './config.js';
 import { loadLexicons } from './drafts/lexicons.js';
 import type { Database } from './db/types.js';
 import { createStoreBudget } from './llm/budget.js';
@@ -45,10 +45,16 @@ import {
 } from './publishing/pgPublicationStore.js';
 import type { ReminderStore } from './publishing/publicationStore.js';
 import { runPlanner } from './planner/planner.js';
-import type { SourceRunSummary } from './sources/collect.js';
-import { collectSources } from './sources/collect.js';
-import type { SourcesSetup } from './sources/config.js';
+import type { AssistantProposal } from './planner/assistantPlan.js';
+import { planBrief, proposeAssistantTopics } from './planner/assistantPlan.js';
+import type { AssistantDraftRequest, AssistantReviseRequest } from './drafts/assistantDraft.js';
+import { reviseAssistantDraft, submitAssistantDraft } from './drafts/assistantDraft.js';
+import type { ResearchItem, SignalInput, SourceWarning } from '@social-autopilot/sources';
+import type { ResearchStored, SourceRunSummary } from './sources/collect.js';
+import { collectSources, previewSource, storeResearch } from './sources/collect.js';
+import type { ConfiguredSource, SourcesSetup } from './sources/config.js';
 import { loadSourcesSetup } from './sources/config.js';
+import { loadBrandKit } from '@social-autopilot/core/node';
 
 /**
  * What the server and the worker both start from: the brand (kit + row), the models of each
@@ -111,6 +117,31 @@ export interface Runtime {
   posting: ManualPosting;
   /** Which reminders of posts to be posted by hand went out. */
   reminders: ReminderStore;
+
+  // --- The company's own assistant (issue #45): no model is called by any of these. ---
+
+  /** The settings the runtime was started with (key names are read from it, never values). */
+  env: Record<string, string | undefined>;
+  /** The names in `env` whose value came from the system keychain (never the values). */
+  keychainKeys: readonly string[];
+  /** What the planner would read for a week, for the assistant to propose topics from. */
+  planBrief(weekStart: string): ReturnType<typeof planBrief>;
+  /** Stores the assistant's topics through the planner's own schema and review. */
+  proposeTopics(request: AssistantProposal): Promise<PlanResult>;
+  /** The first version of a post, written by the assistant: same checks, render and review. */
+  submitDraft(request: AssistantDraftRequest): Promise<PostDetail>;
+  /** A new version from the assistant's revised text: same pipeline. */
+  reviseDraft(request: AssistantReviseRequest): Promise<PostDetail>;
+  /** Research the assistant did itself, through the sources' safety layer. */
+  storeResearch(items: readonly ResearchItem[]): Promise<ResearchStored>;
+  /** What a source would read now, without storing anything. */
+  previewSource(
+    source: ConfiguredSource,
+  ): Promise<{ signals: SignalInput[]; warnings: SourceWarning[]; error: string | null }>;
+  /** Reads sources.yaml again (after the assistant added a source). */
+  reloadSources(): Promise<SourcesSetup>;
+  /** Reads the brand kit again (after the assistant changed it); the kit object is updated in place. */
+  reloadBrandKit(): Promise<void>;
 }
 
 export interface RuntimeOptions {
@@ -132,6 +163,8 @@ export interface RuntimeOptions {
   /** Replaces waiting between status checks of a video being processed (tests). */
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
+  /** The names in `env` whose value came from the system keychain (secrets/load.ts). */
+  keychainKeys?: readonly string[];
 }
 
 export async function createRuntime(
@@ -147,8 +180,8 @@ export async function createRuntime(
   const brand = await bootstrapBrand(db, config, warn);
   const budget = createStoreBudget(db, policy, brand.brand.id, { warn });
   const models = await loadStepModels(config, { budget, env, warn });
-  const sources = await loadSourcesSetup(config, warn);
-  const brandSources = sources.brands[brand.brand.slug] ?? [];
+  let sources = await loadSourcesSetup(config, warn);
+  const brandSources = () => sources.brands[brand.brand.slug] ?? [];
   // Read once at start; a broken file fails only drafting, with the problem as the reason.
   let limits: PlatformLimits | null = null;
   let limitsProblem = '';
@@ -254,10 +287,10 @@ export async function createRuntime(
   }
   log(
     `brand ${brand.brand.slug} (${brand.brand.id}); models: ${models.source ?? 'none'}; ` +
-      `sources: ${brandSources.length} configured`,
+      `sources: ${brandSources().length} configured`,
   );
 
-  return {
+  const runtime: Runtime = {
     platformLimits: () => limits,
     posting: createManualPosting({ store: createPgPublicationStore(db) }),
     reminders: createPgReminderStore(db),
@@ -266,7 +299,9 @@ export async function createRuntime(
     policy,
     brand,
     models,
-    sources,
+    get sources() {
+      return sources;
+    },
     plan: (request) =>
       runPlanner(
         {
@@ -283,7 +318,7 @@ export async function createRuntime(
         db,
         policy,
         brandId: brand.brand.id,
-        sources: brandSources,
+        sources: brandSources(),
         lookbackDays: sources.lookbackDays,
         env,
         ...(now ? { now } : {}),
@@ -313,5 +348,41 @@ export async function createRuntime(
     connections,
     publisher,
     openSigned,
+    env,
+    keychainKeys: [...(options.keychainKeys ?? [])],
+    planBrief: (weekStart) =>
+      planBrief(
+        { db, brand: { id: brand.brand.id, name: brand.brand.name }, kit: brand.kit },
+        weekStart,
+      ),
+    proposeTopics: (request) =>
+      proposeAssistantTopics(
+        { db, brand: { id: brand.brand.id, name: brand.brand.name }, kit: brand.kit, log },
+        request,
+      ),
+    submitDraft: (request) => submitAssistantDraft(drafter, request),
+    reviseDraft: (request) => reviseAssistantDraft(drafter, request),
+    storeResearch: (items) => storeResearch({ db, policy, brandId: brand.brand.id, log }, items),
+    previewSource: (source) =>
+      previewSource(source, {
+        lookbackDays: sources.lookbackDays,
+        env,
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+      }),
+    async reloadSources() {
+      sources = await loadSourcesSetup(config, warn);
+      return sources;
+    },
+    async reloadBrandKit() {
+      const kit = await loadBrandKit(brandKitDir(config));
+      // In place: the drafter, the planner, the renderer and the routes hold this object.
+      Object.assign(brand.kit, kit);
+    },
   };
+  return runtime;
+}
+
+/** The brand kit folder this runtime loads (the example in development without BRAND_KIT_DIR). */
+export function brandKitDir(config: Pick<Config, 'BRAND_KIT_DIR'>): string {
+  return resolveConfigPath(config.BRAND_KIT_DIR ?? EXAMPLE_KIT_DIR);
 }

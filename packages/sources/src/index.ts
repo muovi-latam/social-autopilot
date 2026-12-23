@@ -14,6 +14,14 @@ export { rssSource, rssConfigSchema, parseFeed, FeedParseError } from './plugins
 export type { RssSourceConfig, ParsedFeed, FeedItem } from './plugins/rss.js';
 export { manualSource, manualConfigSchema, teamNoteSchema } from './plugins/manual.js';
 export type { ManualSourceConfig, TeamNote } from './plugins/manual.js';
+export {
+  researchSource,
+  researchConfigSchema,
+  researchItemSchema,
+  researchCategorySchema,
+  researchKey,
+} from './plugins/research.js';
+export type { ResearchItem, ResearchSourceConfig, ResearchCategory } from './plugins/research.js';
 
 import { githubSource } from './plugins/github.js';
 import { manualSource } from './plugins/manual.js';

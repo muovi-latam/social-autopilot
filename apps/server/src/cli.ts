@@ -14,6 +14,9 @@ Commands:
             or in the Postgres server of DATABASE_URL when it is set.
   keys      Keep API keys in the system keychain: keys set NAME, keys list,
             keys delete NAME (social-autopilot keys help).
+  mcp       Run the MCP server on stdin/stdout, for your own assistant (Claude Desktop or
+            any MCP client). It talks to the running app if there is one, and opens the
+            data folder itself otherwise. It never approves, schedules or publishes.
   help      Show this help.
 
 Settings are read from the environment and from the .env file of the repository, if any.
@@ -52,6 +55,53 @@ async function start(): Promise<void> {
   process.once('SIGTERM', () => shutdown('SIGTERM'));
 }
 
+async function mcp(): Promise<void> {
+  // stdout carries the protocol: everything else goes to stderr.
+  console.log = (...args: unknown[]) => console.error(...args);
+  loadEnvFile();
+  const [
+    { localConfig },
+    { createBackend },
+    { createMcpServer },
+    { StdioServerTransport },
+    { loadSecrets },
+    { secretStoreFor },
+  ] = await Promise.all([
+    import('./local.js'),
+    import('./mcp/backend.js'),
+    import('./mcp/server.js'),
+    import('@modelcontextprotocol/sdk/server/stdio.js'),
+    import('./secrets/load.js'),
+    import('./secrets/store.js'),
+  ]);
+  // The keys the environment does not set come from the keychain, as for `start`; nothing
+  // is generated here (only the app does that, at its start).
+  const loaded = await loadSecrets(process.env, await secretStoreFor(process.env));
+  for (const note of loaded.notes) console.error(`warning: ${note}`);
+  const { config } = localConfig(loaded.env);
+  const backend = createBackend({
+    config,
+    env: loaded.env,
+    runtimeOptions: { keychainKeys: loaded.fromKeychain },
+  });
+  const server = createMcpServer(backend, version());
+  let closing = false;
+  const close = () => {
+    if (closing) return;
+    closing = true;
+    void backend
+      .close()
+      .catch((error: unknown) => console.error(error))
+      .finally(() => process.exit(0));
+  };
+  process.stdin.once('end', close);
+  process.stdin.once('close', close);
+  process.once('SIGINT', close);
+  process.once('SIGTERM', close);
+  await server.connect(new StdioServerTransport());
+  console.error('social-autopilot MCP server ready on stdio');
+}
+
 const version = () =>
   (
     JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as {
@@ -76,6 +126,7 @@ const [command, ...rest] = process.argv.slice(2);
 try {
   if (command === 'start') await start();
   else if (command === 'keys') process.exitCode = await keys(rest);
+  else if (command === 'mcp') await mcp();
   else if (command === '--version' || command === '-v') console.log(version());
   else if (!command || command === 'help' || command === '--help' || command === '-h') {
     console.log(USAGE);

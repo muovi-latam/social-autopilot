@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { MediaSource, Platform, PostContent, PostFormat } from '@social-autopilot/core';
-import { mediaSourceSchema } from '@social-autopilot/core';
+import { mediaSourceSchema, musicSuggestionSchema } from '@social-autopilot/core';
 import type { ToolDefinition } from '@social-autopilot/llm';
 
 /**
@@ -113,6 +113,23 @@ export function writePostTool(context: WritePostContext): ToolDefinition {
       },
       description: 'The spoken script, one beat per line; media slots beat-1, beat-2… match it.',
     };
+    properties.music = {
+      type: 'object',
+      description:
+        "Optional: the music a person should pick in the platform's sound picker. Never a claim that the video has music.",
+      properties: {
+        mood: { type: 'string' },
+        tempo: { type: 'string', description: 'slow, mid, upbeat, or a BPM range.' },
+        genre: { type: 'string' },
+        search_terms: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '2 or 3 songs or sound styles to search for in the picker.',
+        },
+        note: { type: 'string' },
+      },
+      required: ['mood', 'tempo', 'genre', 'search_terms'],
+    };
   }
   const required = ['text', 'hashtags', 'media_plan'];
   if (platform === 'youtube') {
@@ -210,6 +227,18 @@ export function writePostSchema(context: WritePostContext) {
               .max(20)
               .nullish()
           : z.unknown().optional(),
+      music:
+        format === 'video'
+          ? z
+              .object({
+                mood: musicSuggestionSchema.shape.mood,
+                tempo: musicSuggestionSchema.shape.tempo,
+                genre: musicSuggestionSchema.shape.genre,
+                search_terms: musicSuggestionSchema.shape.searchTerms,
+                note: musicSuggestionSchema.shape.note.nullish(),
+              })
+              .nullish()
+          : z.null({ error: 'music is only for video posts (Reels, Shorts, TikTok)' }).optional(),
       media_plan: z.object({
         template_id: z
           .string()
@@ -297,6 +326,16 @@ export function toContent(output: WritePostOutput, context: WritePostContext): P
       say: b.say,
       onScreen: b.on_screen?.trim() ? b.on_screen.trim() : null,
     }));
+  }
+  const music = context.format === 'video' ? output.music : null;
+  if (music && typeof music === 'object') {
+    content.music = {
+      mood: music.mood,
+      tempo: music.tempo,
+      genre: music.genre,
+      searchTerms: music.search_terms,
+      ...(music.note ? { note: music.note } : {}),
+    };
   }
   if (context.platform === 'youtube' && typeof output.title === 'string') {
     content.title = output.title;

@@ -14,3 +14,4 @@ export * from './diff.js';
 export * from './zoned.js';
 export * from './posting.js';
 export * from './brandKit/index.js';
+export * from './assistantApi.js';

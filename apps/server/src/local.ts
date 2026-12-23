@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { PgBoss } from 'pg-boss';
 import type { Config } from './config.js';
 import { REPO_ROOT, loadConfig } from './config.js';
-import { localMediaDir, resolveDataDir } from './db/dataDir.js';
+import { localMediaDir, resolveDataDir, writeAppInfo } from './db/dataDir.js';
 import { openDatabase } from './db/database.js';
 import { migrateToLatest } from './db/migrator.js';
 import { createRuntime } from './runtime.js';
@@ -95,7 +95,8 @@ export async function startLocalApp(options: LocalAppOptions = {}): Promise<Loca
   for (const note of notes) warn(note);
 
   const opening = performance.now();
-  const database = await openDatabase(config);
+  // The assistant's MCP server may hold the folder for a few seconds; wait for it.
+  const database = await openDatabase(config, { role: 'app', waitForMcpMs: 30_000 });
   const openMs = performance.now() - opening;
   const stops: Array<() => Promise<void>> = [() => database.close()];
   const stop = async () => {
@@ -115,7 +116,12 @@ export async function startLocalApp(options: LocalAppOptions = {}): Promise<Loca
     }
     if (error) throw new Error(`migration failed: ${String(error)}`, { cause: error });
 
-    const runtime = await createRuntime(config, database.db, { env, log, warn });
+    const runtime = await createRuntime(config, database.db, {
+      env,
+      log,
+      warn,
+      keychainKeys: loaded.fromKeychain,
+    });
 
     const boss = new PgBoss(database.boss);
     boss.on('error', (e) => console.error('pg-boss error:', e));
@@ -130,6 +136,11 @@ export async function startLocalApp(options: LocalAppOptions = {}): Promise<Loca
     stops.push(() => app.close());
     await app.listen({ port: config.PORT, host: LOCAL_HOST });
     const url = `http://${LOCAL_HOST}:${config.PORT}`;
+    // So the assistant's MCP server finds this app and talks to it instead of the folder.
+    if (database.kind === 'embedded' && config.DATA_DIR) {
+      const removeInfo = writeAppInfo(config.DATA_DIR, { pid: process.pid, url });
+      stops.push(async () => removeInfo());
+    }
     return {
       url,
       config,

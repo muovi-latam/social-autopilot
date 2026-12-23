@@ -222,6 +222,11 @@ export function kitTips(
   if (format === 'video' && platform !== 'youtube') {
     tips.push('Pick a cover frame that shows the hook.');
   }
+  if (format === 'video' && content.music) {
+    tips.push(
+      "Add the music in the app's own sound picker (the suggestion is below); keep it under the voice.",
+    );
+  }
   if (
     fact(limits, platform, { format: defaultFormat(limits, platform), key: 'links_clickable' }) ===
     false
@@ -287,5 +292,6 @@ export function buildPostingKit(input: {
     tips: kitTips(post, version, limits, render),
     compose: composeLink(post.platform, firstText),
     permalinkDomains: [...PERMALINK_DOMAINS[post.platform]],
+    music: post.format === 'video' ? (version.content.music ?? null) : null,
   };
 }

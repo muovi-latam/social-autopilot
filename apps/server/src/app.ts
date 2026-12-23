@@ -23,6 +23,8 @@ import type {
   UpdateTopicInput,
 } from '@social-autopilot/core';
 import { runPlanBodySchema, weekStartSchema } from '@social-autopilot/core';
+import type { AssistantRoutesDeps } from './assistant/routes.js';
+import { registerAssistantRoutes } from './assistant/routes.js';
 import type { CalendarRoutesDeps } from './calendar/routes.js';
 import { registerCalendarRoutes } from './calendar/routes.js';
 import type { MediaRoutesDeps } from './media/routes.js';
@@ -35,6 +37,8 @@ import { registerPostingRoutes } from './publishing/manualRoutes.js';
 import type { RenderRoutesDeps } from './renders/routes.js';
 import { registerRenderRoutes } from './renders/routes.js';
 import type { SourceRunSummary } from './sources/collect.js';
+import type { RequestGuard } from './requestGuard.js';
+import { registerRequestGuard } from './requestGuard.js';
 import { StoreError } from './store/errors.js';
 
 /**
@@ -76,6 +80,8 @@ export interface AppDeps {
   publishing?: PublishingRoutesDeps;
   /** Posting by hand (issue #13); registered only when it is given. */
   posting?: PostingRoutesDeps;
+  /** The company's assistant (issue #45): its tools, the setup checklist, approval links. */
+  assistant?: AssistantRoutesDeps;
 }
 
 /**
@@ -195,6 +201,8 @@ export function buildApp(
     logStream?: { write(line: string): void };
     /** Also serve the web app, with the API under `/api`. */
     web?: WebAppOptions;
+    /** Refuse other hosts, and changes from other websites (requestGuard.ts). */
+    guard?: RequestGuard;
   } = {},
 ): FastifyInstance {
   const app = Fastify({
@@ -207,6 +215,8 @@ export function buildApp(
       ? { rewriteUrl: (req: { url?: string }) => stripApiPrefix(req.url ?? '/') }
       : {}),
   });
+  // Before any route, the web app's files included.
+  if (options.guard) registerRequestGuard(app, options.guard);
   if (options.web) registerWebApp(app, options.web);
 
   app.setErrorHandler((error, _request, reply) => {
@@ -366,6 +376,11 @@ export function buildApp(
 
   const posting = deps.posting;
   if (posting) registerPostingRoutes(app, posting);
+
+  // --- The company's assistant (issue #45) -------------------------------------------------
+
+  const assistant = deps.assistant;
+  if (assistant) registerAssistantRoutes(app, assistant);
 
   // --- Team notes and sources ----------------------------------------------------
 

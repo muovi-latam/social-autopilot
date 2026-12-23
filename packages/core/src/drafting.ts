@@ -65,6 +65,28 @@ export const mediaPlanSchema = z.object({
 });
 export type MediaPlan = z.infer<typeof mediaPlanSchema>;
 
+/**
+ * Music for a Reel or short video (issue #45): what to look for in the platform's own sound
+ * picker. Only a suggestion: the app never adds or licenses audio, and a business account may
+ * see a commercial-only library, so a person picks the track when posting.
+ */
+export const musicSuggestionSchema = z.object({
+  /** How it should feel: "warm, reassuring". */
+  mood: z.string().trim().min(1).max(80),
+  /** "slow, about 80 BPM", "upbeat". */
+  tempo: z.string().trim().min(1).max(60),
+  genre: z.string().trim().min(1).max(80),
+  /** Two or three songs or sound styles to search for in the platform's picker. */
+  searchTerms: z.array(z.string().trim().min(1).max(100)).min(2).max(3),
+  /** Anything else the person should know (keep the voice-over audible, no lyrics…). */
+  note: z.string().trim().min(1).max(300).optional(),
+});
+export type MusicSuggestion = z.infer<typeof musicSuggestionSchema>;
+
+/** Shown wherever a music suggestion is: business accounts often get a smaller library. */
+export const MUSIC_LIBRARY_NOTE =
+  'Business and creator accounts may only see a commercial-use library: if a song is not there, pick a sound in the same mood and tempo.';
+
 // --- Checks ----------------------------------------------------------------------
 
 /**

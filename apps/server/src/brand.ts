@@ -12,7 +12,8 @@ export interface LoadedBrand {
   kit: BrandKit;
 }
 
-const EXAMPLE_KIT = 'brands/example';
+/** The committed fictional kit, used in development when BRAND_KIT_DIR is not set. */
+export const EXAMPLE_KIT_DIR = 'brands/example';
 
 /**
  * Loads the brand kit (BRAND_KIT_DIR) and creates or updates its `brands` row; the slug is the
@@ -31,8 +32,8 @@ export async function bootstrapBrand(
         'BRAND_KIT_DIR is required: the folder of your brand kit (see brands/example)',
       );
     }
-    warn(`BRAND_KIT_DIR is not set; using ${EXAMPLE_KIT} (development only)`);
-    dir = EXAMPLE_KIT;
+    warn(`BRAND_KIT_DIR is not set; using ${EXAMPLE_KIT_DIR} (development only)`);
+    dir = EXAMPLE_KIT_DIR;
   }
   const kit = await loadBrandKit(resolveConfigPath(dir));
   const brand = await upsertBrand(db, { slug: kit.id, name: config.BRAND_NAME ?? kit.id });

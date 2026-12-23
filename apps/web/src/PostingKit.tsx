@@ -15,6 +15,7 @@ import {
   markPosted,
   undoPosted,
 } from './api';
+import { MusicSuggestion } from './MusicSuggestion';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const button = 'rounded border border-slate-300 px-3 py-1 disabled:opacity-50';
@@ -145,6 +146,8 @@ export function PostingKitPanel({
           <CopyField key={item.id} item={item} />
         ))}
       </ul>
+
+      {kit.music && <MusicSuggestion music={kit.music} />}
 
       {kit.tips.length > 0 && (
         <ul className="list-disc pl-5 text-slate-700" aria-label="Tips">

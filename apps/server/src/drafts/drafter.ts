@@ -346,7 +346,7 @@ export async function withLibraryMedia(
 }
 
 /** The platforms a topic is drafted for: its own list, or its audience's platforms. */
-function topicPlatforms(topic: Topic, kit: BrandKit): Platform[] {
+export function topicPlatforms(topic: Topic, kit: BrandKit): Platform[] {
   const payload = plannedTopicPayloadSchema.safeParse(topic.payload);
   const listed = payload.success ? payload.data.platforms : [];
   if (listed.length > 0) return [...new Set(listed)];

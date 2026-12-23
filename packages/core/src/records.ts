@@ -11,6 +11,7 @@ import {
   draftCheckSchema,
   draftGenerationSchema,
   mediaPlanSchema,
+  musicSuggestionSchema,
   slideSchema,
 } from './drafting.js';
 import { publicationSchema } from './publishing.js';
@@ -153,6 +154,8 @@ export const postContentSchema = z.object({
   overlay: z.record(z.string(), z.string()).optional(),
   /** Videos: the script, one beat per spoken line. */
   script: z.array(scriptBeatSchema).optional(),
+  /** Videos (Reels, Shorts, TikTok): the music to pick in the platform's sound picker. */
+  music: musicSuggestionSchema.optional(),
 });
 export type PostContent = z.infer<typeof postContentSchema>;
 

@@ -1,23 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { BrandInfo, BudgetStatus } from '@social-autopilot/core';
 import { fetchBrand, fetchBudget } from './api';
+import { ApprovePage } from './ApprovePage';
 import { BudgetBadge } from './BudgetBadge';
 import { CalendarPage } from './CalendarPage';
 import { ConnectionsPage } from './ConnectionsPage';
 import { DraftsPage } from './DraftsPage';
 import { LibraryPage } from './LibraryPage';
+import { SetupPage } from './SetupPage';
 import { ToPostPage } from './ToPostPage';
 import { TopicsPage } from './TopicsPage';
 
-type Page = 'topics' | 'drafts' | 'library' | 'calendar' | 'to-post' | 'connections';
+type Page =
+  'setup' | 'topics' | 'drafts' | 'library' | 'calendar' | 'to-post' | 'connections' | 'approve';
 
 const PAGES: readonly Page[] = [
+  'setup',
   'topics',
   'drafts',
   'library',
   'calendar',
   'to-post',
   'connections',
+  'approve',
 ];
 
 /** The page of `#/<page>`, with or without a query (`#/connections?oauth=…`). */
@@ -74,6 +79,7 @@ export function App() {
             <BudgetBadge budget={budget} />
           </div>
           <nav aria-label="Main" className="flex flex-wrap gap-x-4 gap-y-1">
+            {link('setup', 'Set up')}
             {link('topics', 'Topics')}
             {link('drafts', 'Drafts')}
             {link('library', 'Library')}
@@ -89,6 +95,8 @@ export function App() {
       {page === 'calendar' && <CalendarPage brand={brand} onSpend={refreshBudget} />}
       {page === 'to-post' && <ToPostPage brand={brand} onSpend={refreshBudget} />}
       {page === 'connections' && <ConnectionsPage />}
+      {page === 'setup' && <SetupPage />}
+      {page === 'approve' && <ApprovePage brand={brand} onSpend={refreshBudget} />}
     </>
   );
 }

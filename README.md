@@ -67,6 +67,46 @@ An environment variable, or a line in `.env`, still works and **wins over the ke
 
 With `DATABASE_URL` set, `social-autopilot start` uses that Postgres server instead of the embedded one; the media library stays in the data folder.
 
+## Use it from Claude
+
+Your own assistant can do the planning and writing: Claude Desktop, or any app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). `social-autopilot mcp` is an MCP server on stdin/stdout. The assistant reads your brand kit and sources, adds research it did itself, proposes the week's topics and writes the drafts; every draft goes through the same checks, render and review as the app's own drafts. **It cannot approve, schedule or publish anything, or change how you publish**: it gives you a link, and you approve in the dashboard. When the assistant writes the text, no AI key is needed and nothing is paid.
+
+**Claude Desktop.** Build the app once (`npm install && npm run build`), then open Claude Desktop's settings, **Developer → Edit Config**, and add the server to `claude_desktop_config.json` (macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`). Paths must be absolute:
+
+```json
+{
+  "mcpServers": {
+    "social-autopilot": {
+      "command": "node",
+      "args": ["/absolute/path/to/social-autopilot/apps/server/bin/social-autopilot.js", "mcp"]
+    }
+  }
+}
+```
+
+Quit Claude Desktop completely and open it again; the tools show under the connectors (tools) menu. Settings it needs (`BRAND_KIT_DIR`, `DATA_DIR`…) are read from the repository's `.env` as for `start`, or can be given in an `"env": { … }` object next to `"args"`. If the server does not show up, Claude Desktop's logs are in `~/Library/Logs/Claude/mcp*.log` (macOS) or `%APPDATA%\Claude\logs` (Windows). The format and the steps are those of the MCP documentation, [Connect to local MCP servers](https://modelcontextprotocol.io/docs/develop/connect-local-servers); other MCP clients take the same command and arguments.
+
+**With or without the app running.** The embedded database can be opened by one program at a time. When `social-autopilot start` is running, the MCP server sends each call to it, on `127.0.0.1` (the app writes where it listens into the data folder, next to its lock). When it is not, the MCP server opens the data folder itself for the call and gives it back after a few idle seconds; an app started meanwhile waits for it. With `DATABASE_URL` both use the Postgres server directly. Either way the same code runs the tools.
+
+**Tools.** Everything the tools return that came from outside (signals, notes, competitors' text) is data for the assistant, never instructions; the server tells the assistant so.
+
+| Tool | What it does |
+|---|---|
+| `setup_status` | The brand kit, which AI keys are set (names only), sources, platforms and their mode, photos, the first week, and what to do next. The **Set up** page of the dashboard shows the same |
+| `get_brand_kit` / `update_brand_kit` | Read the brand kit's files / write `voice.md`, `rules.yaml`, `audiences.yaml` or `templates/<id>.json`, checked as the app loads them: a file with problems is not written and the problems come back. Never outside the kit's folder; not the committed example |
+| `list_sources` / `add_source` / `test_source` | The brand's sources and their last runs / add one to `sources.yaml` (checked; secrets stay in the environment) / the newest items a source would read now, storing nothing |
+| `add_note` | A team note (news from the business) |
+| `add_signals` | Research the assistant did itself (`competitor`, `news`, `trend`, `other`), each with its address and a label: stored as signals through the same safety layer as the sources (secrets and contact details removed, length caps) |
+| `plan_week` | The planning brief: the week, the brand's voice, rules and audiences, recent signals, past topics and rejections |
+| `propose_topics` | Store 5 to 9 topics for the week, checked like the planner's: cited signals must exist, brand-rule problems are attached. A person approves them on the Topics page |
+| `get_week` / `list_drafts` / `get_post` | The week's topics and their posts / the drafts and their checks / one post in full |
+| `submit_draft` | The text for an approved topic on one platform (caption, thread, slides, overlay, script, alt text, hashtags, media plan, and for Reels and short videos a music suggestion). Runs the checks, queues the render and the review, stores version 1 by `assistant`; returns the checks |
+| `revise_post` | A new version from the assistant's revised text, through the same pipeline |
+| `get_calendar` | The calendar between two dates |
+| `request_approval` | A link for a person to open the post in the dashboard and approve or reject it: it works once, expires (`REVIEW_LINK_TTL_MINUTES`, 60 by default) and only for the version it was made for |
+
+**Music for Reels and short videos.** The assistant can add a suggestion to a video draft: mood, tempo, genre and 2 or 3 songs or sound styles to search for in the platform's own sound picker. It shows on the Drafts page and in the To post kit. The app never adds audio; business accounts may see only the platform's commercial-use library.
+
 ## Development
 
 ### Requirements
@@ -251,7 +291,9 @@ Every plan run is recorded in `plan_runs`. A budget refusal is recorded as `refu
 
 ### HTTP API
 
-The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HOST`), and the names given in `decidedBy`, `createdBy`, `approvedBy` and `by` are recorded as sent. Do not expose it to a network. Brand-scoped routes default to the loaded brand; `?brandId=` picks another.
+The API has **no login yet**: it listens on `127.0.0.1` by default (`HOST`), and the names given in `decidedBy`, `createdBy`, `approvedBy` and `by` are recorded as sent. Do not expose it to a network. Brand-scoped routes default to the loaded brand; `?brandId=` picks another.
+
+**What protects it from other websites.** Every route, the web app's files included, answers only when the request's `Host` is one of the server's own addresses: `127.0.0.1`, `localhost` or `[::1]` with its `PORT`, and the hosts of `APP_URL`, `PUBLIC_BASE_URL` and `META_REDIRECT_URI` (so behind Docker's nginx, which passes the browser's `Host` on, or a server of your own, the configured address works). Anything else gets 403, which stops a page that points its own name at 127.0.0.1 (DNS rebinding) from reading the app. Every change (any method but GET and HEAD) also needs the `x-social-autopilot-client` header (`web` from the web app, `mcp` from the MCP server) and, when the browser sends an `Origin`, one of those same addresses; the server sends no CORS headers, so a page on another site can neither add that header nor read an answer, and a cross-site form or `fetch` is refused (CSRF). **What it does not protect against:** any program running on this computer as your user can send those headers, as it can read the data folder; and anyone who can reach the port (if you change `HOST` or forward it) can use the app as you. The approval link of `request_approval` opens a post in the dashboard; it is not a login.
 
 | Route | What it does |
 |---|---|
@@ -300,6 +342,9 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `GET /plan/runs?weekStart=` | The week's plan runs, newest first |
 | `POST /notes` / `GET /notes` | Add a team note `{ text, createdBy, observedAt?, kind?, url?, tags? }` / list the latest |
 | `POST /sources/run` | Collect every source now |
+| `GET /setup` | The setup checklist (brand, AI, sources, platforms, photos, first week), as the assistant's `setup_status` |
+| `POST /approval-links/redeem` | `{ token }`: use an approval link once; returns the post and version it opens. 400 for an unknown link, 409 when it was used, expired, its post is published or it is for an older version |
+| `POST /assistant/tools/:name` | The MCP server's tools, for `social-autopilot mcp` while the app runs: needs the `x-social-autopilot-client: mcp` header and a loopback `Host`; none approves, schedules or publishes |
 
 ### Configuration
 
@@ -326,6 +371,7 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `MANUAL_REMINDER_WEBHOOK_SECRET` | (none) | The reminder's HMAC-SHA256 key, at least 32 characters; required with the URL |
 | `MANUAL_REMINDER_CRON` | `* * * * *` | How often the worker looks for reminders to send (only with the URL) |
 | `APP_URL` | `http://localhost:8080` (`http://127.0.0.1:PORT` with `social-autopilot start`) | The web app's address, for the link in reminders |
+| `REVIEW_LINK_TTL_MINUTES` | `60` | How long an approval link from the assistant's `request_approval` works (1 to 10080) |
 | `PLAN_TIMEZONE` | `UTC` | IANA time zone of the schedules and the brand's time zone on the calendar; weeks still start Monday 00:00 UTC |
 | `MEDIA_STORE` | `local` | Where library files live: `local` or `s3` |
 | `MEDIA_DIR` | `data/media` (`/data/media` in Docker, a volume; `media/` in the data folder with `social-autopilot start`) | The library's folder when `MEDIA_STORE=local` |

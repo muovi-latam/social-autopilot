@@ -18,6 +18,7 @@ import {
 import { draftTopic, fetchDrafts, redraftPost, swapSlotMedia } from './api';
 import { MediaPicker } from './MediaPicker';
 import { MediaThumb } from './MediaThumb';
+import { MusicSuggestion } from './MusicSuggestion';
 import { RenderPreview } from './RenderPreview';
 import { PLATFORM_NAMES } from './platformNames';
 
@@ -496,6 +497,7 @@ function VersionBody({ version, ...actions }: { version: DetailVersion } & SlotA
           ))}
         </ol>
       )}
+      {content.music && <MusicSuggestion music={content.music} />}
       {plan && (
         <div>
           <p className="font-medium">Media plan: {plan.templateId ?? 'text only'}</p>

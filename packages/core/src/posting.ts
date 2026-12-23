@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { platformSchema, postFormatSchema, postStatusSchema } from './domain.js';
+import { musicSuggestionSchema } from './drafting.js';
 import { publicationSchema } from './publishing.js';
 import { postDetailSchema } from './records.js';
 
@@ -163,5 +164,7 @@ export const postingKitSchema = z.object({
   compose: z.object({ label: z.string(), url: z.string(), source: z.string() }).nullable(),
   /** The domains a permalink may be on. */
   permalinkDomains: z.array(z.string()),
+  /** Videos: the music to pick in the platform's sound picker, when the draft suggests one. */
+  music: musicSuggestionSchema.nullable().default(null),
 });
 export type PostingKit = z.infer<typeof postingKitSchema>;

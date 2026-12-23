@@ -40,6 +40,11 @@ export const embeddedDatabaseDir = (dataDir: string) => path.join(dataDir, 'post
 export const localMediaDir = (dataDir: string) => path.join(dataDir, 'media');
 
 const LOCK_FILE = 'social-autopilot.lock';
+/** Written by the running local app once it listens: where its API is. */
+const APP_FILE = 'social-autopilot.app.json';
+
+/** Who holds the data folder: the local app, or the assistant's MCP server (issue #45). */
+export type LockRole = 'app' | 'mcp';
 
 function isRunning(pid: number): boolean {
   try {
@@ -56,12 +61,12 @@ function isRunning(pid: number): boolean {
  * at a time, or its files are corrupted. A lock left by a process that is no longer running is
  * taken over. Returns the release.
  */
-export function lockDataDir(dataDir: string): () => void {
+export function lockDataDir(dataDir: string, role: LockRole = 'app'): () => void {
   mkdirSync(dataDir, { recursive: true });
   const file = path.join(dataDir, LOCK_FILE);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      writeFileSync(file, `${process.pid}\n`, { flag: 'wx' });
+      writeFileSync(file, `${process.pid}\n${role}\n`, { flag: 'wx' });
       let released = false;
       const release = () => {
         if (released) return;
@@ -90,4 +95,77 @@ export function lockDataDir(dataDir: string): () => void {
     }
   }
   throw new Error(`could not lock the data folder ${dataDir}`);
+}
+
+/** The live holder of the data folder, or null when it is free (or held by a dead process). */
+export function readDataDirLock(dataDir: string): { pid: number; role: LockRole } | null {
+  let text: string;
+  try {
+    text = readFileSync(path.join(dataDir, LOCK_FILE), 'utf8');
+  } catch {
+    return null;
+  }
+  const [pidLine, roleLine] = text.split('\n');
+  const pid = Number.parseInt(pidLine ?? '', 10);
+  if (!Number.isInteger(pid) || pid <= 0 || !isRunning(pid)) return null;
+  return { pid, role: roleLine?.trim() === 'mcp' ? 'mcp' : 'app' };
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * lockDataDir, waiting up to `waitMs` while the assistant's MCP server holds the folder: it
+ * holds it only while it works and gives it back after a few idle seconds, so the local app
+ * starting meanwhile waits rather than failing.
+ */
+export async function lockDataDirWaiting(
+  dataDir: string,
+  role: LockRole,
+  waitMs: number,
+): Promise<() => void> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      return lockDataDir(dataDir, role);
+    } catch (error) {
+      const holder = readDataDirLock(dataDir);
+      if (!holder || holder.role !== 'mcp' || Date.now() >= until) throw error;
+      await sleep(250);
+    }
+  }
+}
+
+export interface RunningAppInfo {
+  pid: number;
+  /** The local app's address on this computer, e.g. http://127.0.0.1:3000. */
+  url: string;
+}
+
+/** Records where the running local app listens; returns its removal. */
+export function writeAppInfo(dataDir: string, info: RunningAppInfo): () => void {
+  const file = path.join(dataDir, APP_FILE);
+  writeFileSync(file, JSON.stringify(info));
+  let removed = false;
+  const remove = () => {
+    if (removed) return;
+    removed = true;
+    process.off('exit', remove);
+    rmSync(file, { force: true });
+  };
+  process.once('exit', remove);
+  return remove;
+}
+
+/** The running local app holding the folder, or null (not running, or not listening yet). */
+export function readAppInfo(dataDir: string): RunningAppInfo | null {
+  const holder = readDataDirLock(dataDir);
+  if (!holder || holder.role !== 'app') return null;
+  try {
+    const info = JSON.parse(readFileSync(path.join(dataDir, APP_FILE), 'utf8')) as RunningAppInfo;
+    if (info.pid !== holder.pid || typeof info.url !== 'string') return null;
+    if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(info.url)) return null;
+    return info;
+  } catch {
+    return null;
+  }
 }

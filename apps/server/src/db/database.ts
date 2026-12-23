@@ -1,7 +1,8 @@
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import type { ConstructorOptions } from 'pg-boss';
-import { embeddedDatabaseDir, lockDataDir, resolveDataDir } from './dataDir.js';
+import type { LockRole } from './dataDir.js';
+import { embeddedDatabaseDir, lockDataDirWaiting, resolveDataDir } from './dataDir.js';
 import type { EmbeddedPostgres } from './pglite.js';
 import { openEmbeddedPostgres } from './pglite.js';
 import type { Database } from './types.js';
@@ -43,10 +44,18 @@ export interface OpenedDatabase {
  * The app's database: the Postgres server of DATABASE_URL or, without it, the embedded Postgres
  * in the data folder (DATA_DIR), which this process then holds until `close()`.
  */
-export async function openDatabase(config: {
-  DATABASE_URL?: string | undefined;
-  DATA_DIR?: string | undefined;
-}): Promise<OpenedDatabase> {
+export async function openDatabase(
+  config: {
+    DATABASE_URL?: string | undefined;
+    DATA_DIR?: string | undefined;
+  },
+  options: {
+    /** Who takes the data folder (the lock file says it). */
+    role?: LockRole;
+    /** How long to wait while the assistant's MCP server holds the folder. */
+    waitForMcpMs?: number;
+  } = {},
+): Promise<OpenedDatabase> {
   if (config.DATABASE_URL) {
     const db = createDatabase(config.DATABASE_URL);
     return {
@@ -58,7 +67,11 @@ export async function openDatabase(config: {
     };
   }
   const dataDir = resolveDataDir(config.DATA_DIR);
-  const release = lockDataDir(dataDir);
+  const release = await lockDataDirWaiting(
+    dataDir,
+    options.role ?? 'app',
+    options.waitForMcpMs ?? 0,
+  );
   try {
     const embedded = await openEmbeddedPostgres(embeddedDatabaseDir(dataDir));
     const db = createEmbeddedDatabase(embedded);

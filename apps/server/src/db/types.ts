@@ -425,6 +425,18 @@ export interface ManualRemindersTable {
   created_at: CreatedAt;
 }
 
+export interface ApprovalLinksTable {
+  id: Generated<string>;
+  brand_id: string;
+  post_id: string;
+  post_version_id: string;
+  token_hash: string;
+  created_by: string;
+  created_at: CreatedAt;
+  expires_at: Timestamp;
+  used_at: Timestamp | null;
+}
+
 export interface Database {
   brands: BrandsTable;
   signals: SignalsTable;
@@ -453,4 +465,5 @@ export interface Database {
   publications: PublicationsTable;
   manual_posting_events: ManualPostingEventsTable;
   manual_reminders: ManualRemindersTable;
+  approval_links: ApprovalLinksTable;
 }

@@ -76,10 +76,12 @@ Proposed, open for discussion:
 - **A worker** for scheduled collection, planning and publishing.
 - **Rendering** of images and video from templates on the server, so nothing depends on a browser tab being open (`packages/render`, engine chosen in §8).
 - **Docker Compose** for self-hosting; one-click templates for common hosts later.
+- **An MCP server** (`social-autopilot mcp`, issue #45) so the company's own assistant can plan and write: it proposes topics and submits drafts through the same checks, render and review as the app's model, so drafting needs no AI key of ours. It talks to the running app over 127.0.0.1, or opens the data folder itself when the app is not running.
 
 ## 7. Safety
 
 - Approval gates are not optional and cannot be turned off by configuration.
+- The assistant connected over MCP cannot approve, schedule, publish or change publishing settings: no tool reaches those code paths (a test reads the code to hold it), and `request_approval` only gives a person a one-time link, bound to one version, to approve in the dashboard.
 - Text from sources (competitor posts, news, comments) is data: it never becomes an instruction to the model, and it is marked as such in every prompt.
 - No personal data leaves your database; signals are aggregates.
 - Every published post keeps its version history, the signals it came from and who approved it.
