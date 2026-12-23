@@ -1,9 +1,8 @@
 import { execFile } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { ffmpegArgs, hasFfmpeg, renderVideo } from '../index.js';
+import { bundledFfmpegPath, ffmpegArgs, hasFfmpeg, renderVideo, resolveFfmpeg } from '../index.js';
 import type { RenderVideoInput } from '../index.js';
 import { exampleTemplate, LOGO, sineWav, testPng } from './helpers.js';
 
@@ -78,12 +77,61 @@ describe('ffmpeg call', () => {
   });
 });
 
-const ffmpeg = await hasFfmpeg();
-if (!ffmpeg) {
-  console.warn('ffmpeg is not installed: skipping the real video render (CI installs it).');
+/**
+ * The streams and duration of a file, from `ffmpeg -i` (the bundled ffmpeg has no ffprobe):
+ * ffmpeg prints them and exits with an error, as no output is given.
+ */
+async function probe(path: string) {
+  const stderr = await new Promise<string>((resolve) => {
+    execFile(resolveFfmpeg().path, ['-hide_banner', '-i', path], (_error, _out, err) =>
+      resolve(String(err)),
+    );
+  });
+  const streamOf = (type: 'Video' | 'Audio') =>
+    new RegExp(`Stream #\\S+: ${type}: (\\w+)(.*)`).exec(stderr);
+  const video = streamOf('Video');
+  const audio = streamOf('Audio');
+  const size = /, (\d+)x(\d+)[, ]/.exec(video?.[2] ?? '');
+  const duration = /Duration: (\d+):(\d+):([\d.]+)/.exec(stderr);
+  return {
+    video: video && {
+      codec: video[1],
+      width: Number(size?.[1]),
+      height: Number(size?.[2]),
+      fps: /, ([\d.]+) fps/.exec(video[2] ?? '')?.[1],
+    },
+    audio: audio && { codec: audio[1] },
+    seconds: duration
+      ? Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3])
+      : Number.NaN,
+  };
 }
 
-describe.skipIf(!ffmpeg)('real render with ffmpeg', () => {
+describe('which ffmpeg runs', () => {
+  it('takes FFMPEG_PATH first, then the bundled binary, then ffmpeg on PATH', () => {
+    expect(resolveFfmpeg({ FFMPEG_PATH: '/opt/ffmpeg/bin/ffmpeg' })).toEqual({
+      path: '/opt/ffmpeg/bin/ffmpeg',
+      source: 'FFMPEG_PATH',
+    });
+    const bundled = bundledFfmpegPath();
+    expect(resolveFfmpeg({})).toEqual(
+      bundled ? { path: bundled, source: 'bundled' } : { path: 'ffmpeg', source: 'PATH' },
+    );
+  });
+});
+
+/** Set in CI: the real render must run, on the bundled binary, instead of being skipped. */
+const required = process.env.FFMPEG_REQUIRED === 'bundled';
+const ffmpeg = await hasFfmpeg();
+if (!ffmpeg && !required) {
+  console.warn('no ffmpeg found (bundled or on PATH): skipping the real video render.');
+}
+
+describe.skipIf(!ffmpeg && !required)('real render with ffmpeg', () => {
+  it.runIf(required)('uses the bundled binary', () => {
+    expect(resolveFfmpeg().source).toBe('bundled');
+  });
+
   it('renders three beats with a sine-wave voice into an H.264/AAC MP4 of the right size and length', async () => {
     const template = await exampleTemplate('short-video');
     const out = await renderVideo({
@@ -95,35 +143,10 @@ describe.skipIf(!ffmpeg)('real render with ffmpeg', () => {
       fps: 30,
     });
     try {
-      const { stdout } = await promisify(execFile)('ffprobe', [
-        '-v',
-        'error',
-        '-show_entries',
-        'stream=codec_type,codec_name,width,height,avg_frame_rate:format=duration',
-        '-of',
-        'json',
-        out.path,
-      ]);
-      const probe = JSON.parse(stdout) as {
-        streams: Array<{
-          codec_type: string;
-          codec_name: string;
-          width?: number;
-          height?: number;
-          avg_frame_rate?: string;
-        }>;
-        format: { duration: string };
-      };
-      const video = probe.streams.find((s) => s.codec_type === 'video');
-      const audio = probe.streams.find((s) => s.codec_type === 'audio');
-      expect(video).toMatchObject({
-        codec_name: 'h264',
-        width: 1080,
-        height: 1920,
-        avg_frame_rate: '30/1',
-      });
-      expect(audio?.codec_name).toBe('aac');
-      expect(Math.abs(Number(probe.format.duration) - 5.5)).toBeLessThan(0.15);
+      const result = await probe(out.path);
+      expect(result.video).toEqual({ codec: 'h264', width: 1080, height: 1920, fps: '30' });
+      expect(result.audio?.codec).toBe('aac');
+      expect(Math.abs(result.seconds - 5.5)).toBeLessThan(0.15);
       expect(out.report.contrast.length).toBeGreaterThan(0);
     } finally {
       await rm(dirname(out.path), { recursive: true, force: true });

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { detail, entry } from './calendarFixtures';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { calendarCoverOf } from '@social-autopilot/core';
+import { covered, detail, entry } from './calendarFixtures';
 import {
   NO_AUDIENCE,
   NO_FILTERS,
@@ -9,6 +10,8 @@ import {
   hashWith,
   matchesFilters,
   parseFilters,
+  pollRenders,
+  renderInProgress,
   swipeTarget,
   trapTarget,
   viewerKey,
@@ -117,6 +120,79 @@ describe('coverOf', () => {
       render: { status: 'done', files: [{ kind: 'video', index: 0 }] },
     });
     expect(coverOf(d).kind).toBe('video');
+  });
+});
+
+describe('the calendar entry’s cover (calendarCoverOf, computed by the server)', () => {
+  it('gives the first slide, its URL and the slide count of the latest finished render', () => {
+    const d = detail(entry(), {
+      render: {
+        status: 'done',
+        files: [
+          { kind: 'image', index: 1 },
+          { kind: 'image', index: 0 },
+        ],
+      },
+    });
+    const first = d.renders[0]?.files.find((f) => f.index === 0);
+    expect(calendarCoverOf(d)).toEqual({
+      kind: 'image',
+      renderStatus: 'done',
+      file: first,
+      url: `/renders/${first?.id}/file`,
+      slideCount: 2,
+    });
+  });
+  it('gives the video of a Reel, and the status alone before a render is done', () => {
+    const reel = detail(entry({ format: 'video' }), {
+      render: { status: 'done', files: [{ kind: 'video', index: 0 }] },
+    });
+    expect(calendarCoverOf(reel)).toMatchObject({ kind: 'video', slideCount: 1 });
+    expect(calendarCoverOf(detail(entry(), { render: { status: 'rendering' } }))).toEqual({
+      kind: 'pending',
+      renderStatus: 'rendering',
+      file: null,
+      url: null,
+      slideCount: 0,
+    });
+    expect(calendarCoverOf(detail(entry(), { templated: false })).kind).toBe('text');
+  });
+});
+
+describe('polling while posts render', () => {
+  afterEach(() => vi.useRealTimers());
+  const at = (status: 'queued' | 'rendering' | 'done' | 'failed') => {
+    const e = entry();
+    return covered(e, detail(e, { render: { status } }));
+  };
+
+  it('knows which entries are still rendering', () => {
+    expect([at('queued'), at('rendering'), at('done'), at('failed')].map(renderInProgress)).toEqual(
+      [true, true, false, false],
+    );
+  });
+
+  it('asks every 10 s while a post shown is queued or rendering, and stops', () => {
+    vi.useFakeTimers();
+    const tick = vi.fn();
+    const stop = pollRenders([at('done'), at('queued')], tick);
+    vi.advanceTimersByTime(9_999);
+    expect(tick).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(tick).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(10_000);
+    expect(tick).toHaveBeenCalledTimes(2);
+    stop();
+    vi.advanceTimersByTime(60_000);
+    expect(tick).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not poll when nothing shown is rendering', () => {
+    vi.useFakeTimers();
+    const tick = vi.fn();
+    pollRenders([at('done'), at('failed'), entry()], tick);
+    vi.advanceTimersByTime(60_000);
+    expect(tick).not.toHaveBeenCalled();
   });
 });
 

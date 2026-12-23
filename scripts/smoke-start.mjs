@@ -26,6 +26,8 @@ const env = {
   DATA_DIR: dataDir,
   PORT: String(port),
   NODE_ENV: 'development',
+  // Never the keychain of the machine the check runs on.
+  USE_KEYCHAIN: 'false',
 };
 
 async function memoryOf(pid) {

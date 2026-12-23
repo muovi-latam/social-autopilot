@@ -6,7 +6,7 @@ import type {
   PostStatus,
   RenderSet,
 } from '@social-autopilot/core';
-import { calendarEntrySchema, postDetailSchema } from '@social-autopilot/core';
+import { calendarCoverOf, calendarEntrySchema, postDetailSchema } from '@social-autopilot/core';
 
 /**
  * Calendar entries and post details for the calendar's tests (no network): a fictional brand's
@@ -132,3 +132,9 @@ export function detail(of: CalendarEntry, options: DetailOptions = {}): PostDeta
       : [],
   });
 }
+
+/** The entry with the cover the server computes from the post's detail (`/calendar`). */
+export const covered = (of: CalendarEntry, d: PostDetail): CalendarEntry => ({
+  ...of,
+  cover: calendarCoverOf(d),
+});

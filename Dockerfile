@@ -1,6 +1,10 @@
 # One build for every service; docker-compose.yml picks the target.
 FROM node:22-alpine AS build
 WORKDIR /app
+# ffmpeg-static, the ffmpeg the local app bundles (packages/render), skips its download when
+# FFMPEG_BIN names an existing file. This stage never runs ffmpeg; the server stage below uses
+# the distribution's.
+ENV FFMPEG_BIN=/bin/sh
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/sources/package.json packages/sources/
@@ -17,6 +21,9 @@ FROM node:22-alpine AS server
 ENV NODE_ENV=production
 # Video rendering (packages/render) runs the ffmpeg binary: H.264 (libx264) and AAC. About 51 MB.
 RUN apk add --no-cache ffmpeg
+# That ffmpeg, not the bundled one: FFMPEG_PATH comes first when rendering, and FFMPEG_BIN makes
+# ffmpeg-static skip its download at `npm ci`.
+ENV FFMPEG_PATH=/usr/bin/ffmpeg FFMPEG_BIN=/usr/bin/ffmpeg
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/

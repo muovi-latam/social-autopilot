@@ -1,6 +1,6 @@
-import type { CalendarEntry, Platform, PostDetail } from '@social-autopilot/core';
+import type { CalendarEntry, Platform } from '@social-autopilot/core';
 import { renderFileUrl } from './api';
-import { PENDING_TEXT, coverOf } from './calendarView';
+import { PENDING_TEXT } from './calendarView';
 import { platformName } from './platformNames';
 
 /** The short mark and colour of each platform's badge (the name is its accessible label). */
@@ -39,21 +39,20 @@ export const STATUS_RING: Record<CalendarEntry['post']['status'], string> = {
 };
 
 /**
- * A post's cover: the first slide, the image or the video's first frame from its render, or a
- * placeholder that says why there is no picture (not rendered yet, rendering, failed, text post).
- * It is decorative: the button around it carries the post's label.
+ * A post's cover, from the calendar entry (no request of its own): the first slide, the image or
+ * the video's first frame of its latest render, or a placeholder that says why there is no
+ * picture (not rendered yet, queued, rendering, failed, a text post). It is decorative: the
+ * button around it carries the post's label.
  */
 export function PostCover({
   entry,
-  detail,
   className = 'aspect-[4/5] w-full',
 }: {
   entry: CalendarEntry;
-  detail: PostDetail | undefined;
   className?: string;
 }) {
-  const cover = coverOf(detail);
-  if (cover.kind === 'image' || cover.kind === 'video') {
+  const { cover } = entry;
+  if ((cover.kind === 'image' || cover.kind === 'video') && cover.file) {
     return (
       <span className={`relative block overflow-hidden rounded-sm bg-slate-200 ${className}`}>
         {cover.kind === 'video' ? (
@@ -85,24 +84,25 @@ export function PostCover({
             ▶
           </span>
         )}
-        {cover.kind === 'image' && cover.slides.length > 1 && (
+        {cover.kind === 'image' && cover.slideCount > 1 && (
           <span
             aria-hidden="true"
             className="absolute top-0.5 right-0.5 rounded bg-black/60 px-1 text-[9px] text-white"
           >
-            1/{cover.slides.length}
+            1/{cover.slideCount}
           </span>
         )}
       </span>
     );
   }
-  const label = cover.kind === 'text' ? entry.excerpt || 'Text post' : PENDING_TEXT[cover.status];
+  const label =
+    cover.kind === 'text' ? entry.excerpt || 'Text post' : PENDING_TEXT[cover.renderStatus];
   return (
     <span
       data-testid="cover-placeholder"
       className={`flex items-center justify-center overflow-hidden rounded-sm bg-slate-100 p-1 text-center text-[10px] leading-tight text-slate-600 ${className}`}
     >
-      <span className="line-clamp-4">{detail ? label : 'Loading…'}</span>
+      <span className="line-clamp-4">{label}</span>
     </span>
   );
 }
@@ -128,13 +128,11 @@ export function entryLabel(entry: CalendarEntry, time: string | null): string {
  */
 export function PostThumb({
   entry,
-  detail,
   time,
   selected,
   statusClass,
 }: {
   entry: CalendarEntry;
-  detail: PostDetail | undefined;
   time: string | null;
   selected: boolean;
   /** The status chip's colours (the calendar legend's). */
@@ -144,7 +142,7 @@ export function PostThumb({
     <span
       className={`block overflow-hidden rounded border-2 bg-white ${STATUS_RING[entry.post.status]} ${selected ? 'outline-2 outline-offset-1 outline-slate-900' : ''}`}
     >
-      <PostCover entry={entry} detail={detail} />
+      <PostCover entry={entry} />
       <span className="flex items-center gap-1 px-0.5 py-0.5">
         <PlatformIcon platform={entry.post.platform} />
         {entry.blockingCount > 0 && (

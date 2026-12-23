@@ -12,9 +12,13 @@ Commands:
   start     Run the app on this computer: http://127.0.0.1:3000 (PORT to change it).
             The data stays in DATA_DIR (default: the system's folder for app data),
             or in the Postgres server of DATABASE_URL when it is set.
+  keys      Keep API keys in the system keychain: keys set NAME, keys list,
+            keys delete NAME (social-autopilot keys help).
   help      Show this help.
 
-Settings are read from the environment and from the .env file of the repository, if any.`;
+Settings are read from the environment and from the .env file of the repository, if any.
+Keys the environment does not set are read from the system keychain (USE_KEYCHAIN=false
+turns that off).`;
 
 /** The repository's .env, as the dev scripts read it; the environment wins over it. */
 function loadEnvFile(): void {
@@ -25,7 +29,8 @@ function loadEnvFile(): void {
 async function start(): Promise<void> {
   loadEnvFile();
   const { startLocalApp } = await import('./local.js');
-  const app = await startLocalApp();
+  const { secretStoreFor } = await import('./secrets/store.js');
+  const app = await startLocalApp({ secrets: await secretStoreFor(process.env) });
   console.log(
     `social-autopilot is running at ${app.url} (${app.database}; started in ${app.timings.totalMs} ms). ` +
       'Press Ctrl+C to stop.',
@@ -54,9 +59,23 @@ const version = () =>
     }
   ).version;
 
-const [command] = process.argv.slice(2);
+async function keys(args: string[]): Promise<number> {
+  loadEnvFile();
+  const { secretStoreFor } = await import('./secrets/store.js');
+  const { readSecretFromStdin, runKeysCommand } = await import('./secrets/keysCommand.js');
+  return runKeysCommand(args, {
+    env: process.env,
+    store: await secretStoreFor(process.env),
+    readSecret: readSecretFromStdin,
+    out: (line) => console.log(line),
+    err: (line) => console.error(line),
+  });
+}
+
+const [command, ...rest] = process.argv.slice(2);
 try {
   if (command === 'start') await start();
+  else if (command === 'keys') process.exitCode = await keys(rest);
   else if (command === '--version' || command === '-v') console.log(version());
   else if (!command || command === 'help' || command === '--help' || command === '-h') {
     console.log(USAGE);

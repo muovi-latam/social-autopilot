@@ -6,12 +6,19 @@ import type {
   RenderFile,
   RenderSet,
 } from '@social-autopilot/core';
-import { platformSchema, postStatusSchema, zonedParts } from '@social-autopilot/core';
+import {
+  calendarCoverOf,
+  latestRenderedFiles,
+  platformSchema,
+  postStatusSchema,
+  zonedParts,
+} from '@social-autopilot/core';
 
 /**
  * The pure parts of the calendar's month of thumbnails (issue #44): the filters and their place
- * in the URL, which render file is a post's cover, the Instagram feed preview's order and the
- * keys of the full-size viewer. Kept apart from the components so they are tested without a DOM.
+ * in the URL, the viewer's cover, when to poll for renders, the Instagram feed preview's order
+ * and the keys of the full-size viewer. Kept apart from the components so they are tested
+ * without a DOM.
  */
 
 // --- Filters ------------------------------------------------------------------------
@@ -81,9 +88,12 @@ export function matchesFilters(
   return true;
 }
 
-// --- Covers -------------------------------------------------------------------------
+// --- Covers ---------------------------------------------------------------------------
 
-/** What a post shows as its thumbnail, from the latest version's newest render set. */
+/**
+ * What the full-size viewer shows, from a post's detail (the viewer loads the details of the
+ * posts it opens; the calendar's thumbnails come from each entry's `cover`, in one request).
+ */
 export type Cover =
   | { kind: 'image'; file: RenderFile; slides: RenderFile[] }
   | { kind: 'video'; file: RenderFile; slides: RenderFile[] }
@@ -91,28 +101,23 @@ export type Cover =
   | { kind: 'text' };
 
 /** The files of the newest finished render of the latest version, slides in order. */
-export function renderedFiles(detail: PostDetail): RenderFile[] {
-  const latest = detail.versions.at(-1);
-  if (!latest) return [];
-  const set = detail.renders.find((s) => s.postVersionId === latest.id && s.status === 'done');
-  return set ? [...set.files].sort((a, b) => a.index - b.index) : [];
-}
+export const renderedFiles = (detail: PostDetail): RenderFile[] => latestRenderedFiles(detail);
 
 /**
- * The cover: a video's file (its first frame is shown), else the first slide or the image.
- * A post without a template is a text post; one not rendered yet says where its render is.
+ * The viewer's cover: a video's file, else the slides or the image. A post without a template is
+ * a text post; one not rendered yet says where its render is.
  */
 export function coverOf(detail: PostDetail | undefined): Cover {
   if (!detail) return { kind: 'pending', status: 'none' };
-  const latest = detail.versions.at(-1);
+  const cover = calendarCoverOf(detail);
+  if (cover.kind === 'video' && cover.file) {
+    return { kind: 'video', file: cover.file, slides: [cover.file] };
+  }
   const files = renderedFiles(detail);
-  const video = files.find((f) => f.kind === 'video');
-  if (video) return { kind: 'video', file: video, slides: [video] };
   const first = files[0];
-  if (first) return { kind: 'image', file: first, slides: files };
-  if (!latest?.content.mediaPlan?.templateId) return { kind: 'text' };
-  const set = detail.renders.find((s) => s.postVersionId === latest.id);
-  return { kind: 'pending', status: set?.status ?? 'none' };
+  if (cover.kind === 'image' && first) return { kind: 'image', file: first, slides: files };
+  if (cover.kind === 'text') return { kind: 'text' };
+  return { kind: 'pending', status: cover.renderStatus };
 }
 
 export const PENDING_TEXT: Record<RenderSet['status'] | 'none', string> = {
@@ -122,6 +127,28 @@ export const PENDING_TEXT: Record<RenderSet['status'] | 'none', string> = {
   done: 'Rendered',
   failed: 'Render failed',
 };
+
+/** A render of the entry the worker has not finished: queued or rendering. */
+export const renderInProgress = (entry: CalendarEntry) =>
+  entry.cover.renderStatus === 'queued' || entry.cover.renderStatus === 'rendering';
+
+/** How often the calendar asks again while a post it shows is being rendered. */
+export const RENDER_POLL_MS = 10_000;
+
+/**
+ * Calls `tick` every RENDER_POLL_MS while one of `entries` (the posts shown) is queued or
+ * rendering; nothing when none is. Returns the stop. The calendar starts it again with each new
+ * list, so it stops by itself once the last render has finished.
+ */
+export function pollRenders(
+  entries: readonly CalendarEntry[],
+  tick: () => void,
+  every: number = RENDER_POLL_MS,
+): () => void {
+  if (!entries.some(renderInProgress)) return () => undefined;
+  const timer = setInterval(tick, every);
+  return () => clearInterval(timer);
+}
 
 // --- Instagram feed preview ---------------------------------------------------------
 

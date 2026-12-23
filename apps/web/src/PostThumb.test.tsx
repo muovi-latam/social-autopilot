@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { detail, entry } from './calendarFixtures';
+import { covered, detail, entry } from './calendarFixtures';
 import { FeedPreview } from './FeedPreview';
 import { PlatformIcon, PostCover, PostThumb, entryLabel } from './PostThumb';
 import { PostViewer } from './PostViewer';
@@ -10,8 +10,7 @@ describe('PostThumb', () => {
     const e = entry({ status: 'draft' });
     const html = renderToStaticMarkup(
       <PostThumb
-        entry={e}
-        detail={detail(e, { render: { status: 'rendering' } })}
+        entry={covered(e, detail(e, { render: { status: 'rendering' } }))}
         time="09:00"
         selected={false}
         statusClass=""
@@ -23,18 +22,28 @@ describe('PostThumb', () => {
     expect(html).not.toContain('<img');
   });
 
-  it('says "Not rendered yet" without a render, and "Loading…" before the detail arrives', () => {
+  it('says "Not rendered yet", "Render queued" and "Render failed" from the entry alone', () => {
     const e = entry();
-    expect(renderToStaticMarkup(<PostCover entry={e} detail={detail(e)} />)).toContain(
+    expect(renderToStaticMarkup(<PostCover entry={covered(e, detail(e))} />)).toContain(
       'Not rendered yet',
     );
-    expect(renderToStaticMarkup(<PostCover entry={e} detail={undefined} />)).toContain('Loading…');
+    for (const [status, text] of [
+      ['queued', 'Render queued'],
+      ['failed', 'Render failed'],
+    ] as const) {
+      const html = renderToStaticMarkup(
+        <PostCover entry={covered(e, detail(e, { render: { status } }))} />,
+      );
+      expect(html).toContain(text);
+    }
+    // An entry from a server without covers: not rendered yet, never a stuck "Loading…".
+    expect(renderToStaticMarkup(<PostCover entry={e} />)).toContain('Not rendered yet');
   });
 
   it('shows a text post’s first line', () => {
     const e = entry({ platform: 'x', format: 'text', excerpt: 'Starters like routine.' });
     const html = renderToStaticMarkup(
-      <PostCover entry={e} detail={detail(e, { templated: false })} />,
+      <PostCover entry={covered(e, detail(e, { templated: false }))} />,
     );
     expect(html).toContain('Starters like routine.');
   });
@@ -51,7 +60,7 @@ describe('PostThumb', () => {
       },
     });
     const first = d.renders[0]?.files.find((f) => f.index === 0);
-    const html = renderToStaticMarkup(<PostCover entry={e} detail={d} />);
+    const html = renderToStaticMarkup(<PostCover entry={covered(e, d)} />);
     expect(html).toContain(`src="/api/renders/${first?.id}/file"`);
     expect(html).toContain('1/2');
   });
@@ -59,7 +68,7 @@ describe('PostThumb', () => {
   it('shows a video’s first frame, muted, without controls', () => {
     const e = entry({ format: 'video' });
     const d = detail(e, { render: { status: 'done', files: [{ kind: 'video', index: 0 }] } });
-    const html = renderToStaticMarkup(<PostCover entry={e} detail={d} />);
+    const html = renderToStaticMarkup(<PostCover entry={covered(e, d)} />);
     expect(html).toContain('data-testid="cover-video"');
     expect(html).toContain('#t=0.1');
     expect(html).not.toContain('controls');
@@ -81,7 +90,6 @@ describe('FeedPreview', () => {
     const html = renderToStaticMarkup(
       <FeedPreview
         entries={posts}
-        details={new Map()}
         brandName="Crumb & Co"
         monthLabel="December 2026"
         onOpen={() => {}}
@@ -97,7 +105,6 @@ describe('FeedPreview', () => {
     const html = renderToStaticMarkup(
       <FeedPreview
         entries={[]}
-        details={new Map()}
         brandName="Crumb & Co"
         monthLabel="December 2026"
         onOpen={() => {}}

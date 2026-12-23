@@ -30,7 +30,7 @@ Small and mid-sized businesses and product teams that want a steady, useful soci
 
 ## Run it on your computer
 
-You need Node.js 22 or later (see `.nvmrc`) and nothing else: no Docker and no database server. From a copy of this repository:
+You need Node.js 22 or later (see `.nvmrc`) and nothing else: no Docker, no database server and no ffmpeg. From a copy of this repository:
 
 ```sh
 npm install && npm start
@@ -39,6 +39,21 @@ npm install && npm start
 `npm start` builds the app and runs `social-autopilot start`, one program with the API, the worker (the schedules) and the web app. Open http://127.0.0.1:3000; it listens on this computer only. Stop it with Ctrl+C. Once built, `npx social-autopilot start` starts it without building again.
 
 Without your own `models.yaml`, `sources.yaml` and brand kit it runs on the committed examples (the fictional Acme Plumbing brand), and the AI steps stay off until their keys are set (see [Configuration](#configuration)); settings are read from the environment and from a `.env` file at the repository root.
+
+**Videos** are rendered with the ffmpeg that `npm install` downloads for macOS (Apple silicon and Intel), Windows x64 and Linux x64 ([ffmpeg-static](https://github.com/eugeneware/ffmpeg-static); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). `FFMPEG_PATH` picks another binary; without either, the `ffmpeg` on `PATH` is used.
+
+**Keys** (model and media providers, `GITHUB_TOKEN`, the Meta app secret…) go in the system keychain, not in a file: macOS Keychain, Windows Credential Manager, or the Secret Service on Linux (GNOME Keyring, KWallet).
+
+```sh
+npx social-autopilot keys set ANTHROPIC_API_KEY   # asks for the value without showing it
+printf %s "$GITHUB_TOKEN" | npx social-autopilot keys set GITHUB_TOKEN   # or from stdin
+npx social-autopilot keys list                    # names and "set" / "not set", never values
+npx social-autopilot keys delete GITHUB_TOKEN
+```
+
+A value is never taken from the command line, printed, returned by the API, or written to the database or the data folder. `keys list` shows the names the app reads: its own and every `apiKeyEnv` and `secretsEnv` of your `models.yaml` and `sources.yaml` (and of the examples). On its first start the app generates `TOKEN_ENCRYPTION_KEY` (which encrypts platform tokens) and `MEDIA_URL_SECRET` into the keychain; keep them there, since tokens saved under one key cannot be read with another.
+
+An environment variable, or a line in `.env`, still works and **wins over the keychain** (Docker and CI use only the environment). Where there is no keychain, as on a Linux server without a desktop session, the app says so at start and reads keys from the environment and `.env` only; it then generates nothing, so set `TOKEN_ENCRYPTION_KEY` and `MEDIA_URL_SECRET` yourself if you connect platform accounts. `USE_KEYCHAIN=false` turns the keychain off, and `KEYCHAIN_SERVICE` (default `social-autopilot`) keeps two installations' keys apart.
 
 **Your data** is kept in one folder: the database (an embedded Postgres, [PGlite](https://pglite.dev), in `postgres/`) and the media library (`media/`).
 
@@ -259,7 +274,7 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `POST /posts/:id/render` | `{ requestedBy }`: render the latest version again; 202 with the queued set (or the one already queued). 409 when the post is published or has no template |
 | `GET /renders/:id/file` | A rendered image or video, with its stored type, `inline`, `nosniff`, a sandbox CSP and byte ranges |
 | `POST /posts/:id/media` | `{ slotIndex, mediaId, requestedBy }`: put a library item in a slot of the latest version, as a new version |
-| `GET /calendar?from&to&platform` | The brand's posts between two instants (at most 62 days): scheduled or published ones by their time, others by their topic's planned day; each with its latest version's quality score and blocking count, and the time zone |
+| `GET /calendar?from&to&platform` | The brand's posts between two instants (at most 62 days): scheduled or published ones by their time, others by their topic's planned day; each with its latest version's quality score and blocking count and its `cover` (the latest finished render's first slide, image or video, its URL and slide count, and the newest render's status), and the time zone. The web calendar shows its thumbnails from this one request and asks again every 10 s while a post shown is queued or rendering |
 | `POST /posts/:id/approve` | `{ versionId, approvedBy, acknowledgements?: ["draft:<n>"], note? }`: approve the latest version, recording the figures and quotes checked. 409 `blocked` with `blocking` (the checks) when a blocking check stands; 409 for an older version |
 | `POST /posts/:id/reject` | `{ versionId, note, by }` |
 | `POST /posts/:id/schedule` / `POST /posts/:id/unschedule` | `{ at }`: schedule or move a post whose latest version is approved (409 `not_approved` otherwise) / take it off the schedule, still approved |
@@ -294,6 +309,9 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `DATA_DIR` | the system's app data folder (see [Run it on your computer](#run-it-on-your-computer)) | The local app's data folder: the embedded database and, by default, the media library |
 | `PORT` | `3000` | Port of the API (and of the web app with `social-autopilot start`) |
 | `HOST` | `127.0.0.1` | Address the API listens on (`social-autopilot start` always uses 127.0.0.1) |
+| `USE_KEYCHAIN` | `true` | `social-autopilot start` and `keys` read the keys the environment does not set from the system keychain; `false`: the environment (and `.env`) only |
+| `KEYCHAIN_SERVICE` | `social-autopilot` | The keychain service the local app's keys are stored under |
+| `FFMPEG_PATH` | (none) | The ffmpeg binary videos are rendered with; otherwise the bundled one, then `ffmpeg` on `PATH` (the Docker image sets it to the system's ffmpeg) |
 | `NODE_ENV` | `development` | `production` turns off the fallbacks to the example configs |
 | `BRAND_KIT_DIR` | `brands/example` in development; required in production | The brand kit folder; its name is the brand's slug |
 | `BRAND_NAME` | the folder name | The brand's display name |
@@ -314,21 +332,21 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `MEDIA_MAX_IMAGE_MB` / `MEDIA_MAX_VIDEO_MB` | `25` / `200` | Upload caps |
 | `MEDIA_REUSE_DAYS` | `21` | A library item used by a post is not picked again by the drafter for another topic within this many days |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` (`us-east-1`), `S3_PATH_STYLE` (`true`), `S3_PREFIX` | | S3-compatible storage (AWS S3, Cloudflare R2, MinIO…) for `MEDIA_STORE=s3` |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_SESSION_TOKEN` | | Its keys, from the environment (`.env`) only |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_SESSION_TOKEN` | | Its keys, from the environment (`.env`) or, with `social-autopilot start`, the keychain |
 | `PUBLISHING_ENABLED` | `false` | `true` lets the worker publish through platform APIs; off, nothing is sent and scheduled posts stay scheduled |
 | `PUBLISHING_DISABLED_PLATFORMS` | (none) | Comma-separated platforms never published through their API (kill switch per platform) |
 | `PUBLISH_SWEEP_CRON` | `* * * * *` | How often the worker publishes due posts |
 | `PUBLISH_MAX_ATTEMPTS` / `PUBLISH_RETRY_BASE_SECONDS` | `5` / `60` | Attempts before a post fails / the first backoff (×4 each attempt, at most 6 hours) |
 | `TOKEN_HEALTH_CRON` | `0 7 * * *` | When the worker checks platform tokens |
-| `TOKEN_ENCRYPTION_KEY` | (none) | 32 random bytes, base64; encrypts platform tokens. Without it the API mode stays off |
+| `TOKEN_ENCRYPTION_KEY` | (none; generated into the keychain by `social-autopilot start`) | 32 random bytes, base64; encrypts platform tokens. Without it the API mode stays off |
 | `TOKEN_ENCRYPTION_OLD_KEYS` | (none) | Comma-separated previous keys, still readable while rotating |
 | `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI` | | The Meta app for Facebook Login; the redirect URI is this server's `/api/connections/meta/callback` on the web app's origin |
 | `META_GRAPH_VERSION` | `v27.0` | The Graph API version every call uses |
 | `PUBLIC_BASE_URL` | (none) | This API's public URL (with `/api` behind the web proxy), for the media URLs Meta fetches |
-| `MEDIA_URL_SECRET` | (none) | At least 32 characters; signs those URLs |
+| `MEDIA_URL_SECRET` | (none; generated into the keychain by `social-autopilot start`) | At least 32 characters; signs those URLs |
 | `PUBLIC_MEDIA_URL_TTL_SECONDS` | `3600` | How long a signed media URL works |
 
-Relative paths are read from the repository root. Model and source keys are named in the config files (`apiKeyEnv`, `secretsEnv`) and read from the environment, never from the files: `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` for the example models, `GITHUB_TOKEN` for the example repository source. A step or source whose key is missing fails on its own with a message that names the variable; the server still starts.
+Relative paths are read from the repository root. Model and source keys are named in the config files (`apiKeyEnv`, `secretsEnv`) and read from the environment (or, with `social-autopilot start`, the system keychain; see [Run it on your computer](#run-it-on-your-computer)), never from the files: `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` for the example models, `GITHUB_TOKEN` for the example repository source. A step or source whose key is missing fails on its own with a message that names the variable; the server still starts.
 
 ## Licence
 

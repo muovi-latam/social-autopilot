@@ -9,6 +9,8 @@ import { migrateToLatest } from './db/migrator.js';
 import { createRuntime } from './runtime.js';
 import { createApiServer } from './server.js';
 import { registerJobs } from './workerJobs.js';
+import { loadSecrets } from './secrets/load.js';
+import type { SecretStore, UnavailableStore } from './secrets/store.js';
 
 /**
  * The local app (`social-autopilot start`): one process that opens the database (the embedded
@@ -41,6 +43,12 @@ export interface LocalAppOptions {
   warn?: (message: string) => void;
   /** The HTTP request log (on by default). */
   httpLog?: boolean;
+  /**
+   * Where the keys the environment does not set are read from, and TOKEN_ENCRYPTION_KEY and
+   * MEDIA_URL_SECRET generated into: the system keychain for `social-autopilot start`
+   * (cli.ts), an in-memory store in tests. Without it, the environment only.
+   */
+  secrets?: SecretStore | UnavailableStore;
 }
 
 /**
@@ -74,7 +82,15 @@ export async function startLocalApp(options: LocalAppOptions = {}): Promise<Loca
   if (!existsSync(join(webDir, 'index.html'))) {
     throw new Error(`the web app is not built (${webDir}): run \`npm run build\` first`);
   }
-  const env = options.env ?? process.env;
+  const loaded = await loadSecrets(options.env ?? process.env, options.secrets ?? null, {
+    generate: true,
+  });
+  for (const note of loaded.notes) warn(note);
+  if (loaded.fromKeychain.length > 0) {
+    log(`keys from the keychain: ${loaded.fromKeychain.join(', ')}`);
+  }
+  for (const name of loaded.generated) log(`generated ${name} into the keychain`);
+  const env = loaded.env;
   const { config, notes } = localConfig(env);
   for (const note of notes) warn(note);
 

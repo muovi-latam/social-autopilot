@@ -7,7 +7,10 @@ import {
   postDetailSchema,
   scriptBeatSchema,
 } from './records.js';
+import type { PostDetail } from './records.js';
 import { publicationSchema } from './publishing.js';
+import type { RenderFile } from './rendering.js';
+import { renderFileSchema, renderStatusSchema } from './rendering.js';
 import { qualityCheckSchema, versionCheckSchema } from './review.js';
 
 /**
@@ -43,6 +46,69 @@ export const calendarQuerySchema = z
 export type CalendarQuery = z.input<typeof calendarQuerySchema>;
 
 /**
+ * A post's thumbnail on the calendar (issue #44), from its latest version's renders, so the
+ * calendar needs no request per post:
+ * - `video`: the video file (the calendar shows its first frame);
+ * - `image`: the image, or a carousel's first slide (`slideCount` slides);
+ * - `text`: no template in the media plan, nothing to render;
+ * - `pending`: no finished render yet; `renderStatus` says where it is.
+ * `renderStatus` is the status of the latest version's newest render set (`none` before any):
+ * `queued` or `rendering` while a cover is shown means a newer render is on its way.
+ */
+export const calendarCoverSchema = z.object({
+  kind: z.enum(['image', 'video', 'text', 'pending']),
+  renderStatus: z.union([renderStatusSchema, z.literal('none')]),
+  /** The file shown: a video, an image or the first slide; null without a finished render. */
+  file: renderFileSchema.nullable(),
+  /** Where the API serves that file (`/renders/:id/file`, under the API's base). */
+  url: z.string().nullable(),
+  slideCount: z.number().int().nonnegative(),
+});
+export type CalendarCover = z.infer<typeof calendarCoverSchema>;
+
+/** Where the API serves a render file, relative to its base (`/api` for the web app). */
+export const renderFilePath = (fileId: string) => `/renders/${fileId}/file`;
+
+/** The files of the newest finished render of the post's latest version, slides in order. */
+export function latestRenderedFiles(detail: PostDetail): RenderFile[] {
+  const latest = detail.versions.at(-1);
+  if (!latest) return [];
+  // Render sets come newest first.
+  const set = detail.renders.find((s) => s.postVersionId === latest.id && s.status === 'done');
+  return set ? [...set.files].sort((a, b) => a.index - b.index) : [];
+}
+
+/** A post's calendar cover (see `calendarCoverSchema`). */
+export function calendarCoverOf(detail: PostDetail): CalendarCover {
+  const latest = detail.versions.at(-1);
+  const newest = latest ? detail.renders.find((s) => s.postVersionId === latest.id) : undefined;
+  const renderStatus = newest?.status ?? 'none';
+  const files = latestRenderedFiles(detail);
+  const video = files.find((f) => f.kind === 'video');
+  const shown = video ?? files[0];
+  if (shown) {
+    return {
+      kind: video ? 'video' : 'image',
+      renderStatus,
+      file: shown,
+      url: renderFilePath(shown.id),
+      slideCount: video ? 1 : files.length,
+    };
+  }
+  const kind = latest?.content.mediaPlan?.templateId ? 'pending' : 'text';
+  return { kind, renderStatus, file: null, url: null, slideCount: 0 };
+}
+
+/** The cover of an entry from a server without covers: not rendered yet. */
+const NO_COVER: CalendarCover = {
+  kind: 'pending',
+  renderStatus: 'none',
+  file: null,
+  url: null,
+  slideCount: 0,
+};
+
+/**
  * One post on the calendar. A scheduled (or published) post sits at its time; a post that is not
  * scheduled yet sits on its topic's planned day, at no time (`scheduledAt` null).
  */
@@ -62,6 +128,8 @@ export const calendarEntrySchema = z.object({
     .pick({ id: true, status: true, permalink: true, error: true, mode: true })
     .nullable()
     .default(null),
+  /** The post's thumbnail: its latest render's first slide, image or video, and its status. */
+  cover: calendarCoverSchema.default(NO_COVER),
 });
 export type CalendarEntry = z.infer<typeof calendarEntrySchema>;
 

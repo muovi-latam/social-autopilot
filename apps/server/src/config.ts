@@ -79,6 +79,18 @@ export const envSchema = z.object({
    * of the system (see dataDir.ts).
    */
   DATA_DIR: optional(z.string().trim().min(1)),
+  /**
+   * The local app (`social-autopilot start`, `social-autopilot keys`) reads the keys the
+   * environment does not set from the system keychain, and keeps its generated secrets there.
+   * `false` turns that off: the environment (and .env) only. Docker never uses the keychain.
+   */
+  USE_KEYCHAIN: booleanFlag.default(true),
+  /** The keychain service the local app's entries are stored under; one per installation. */
+  KEYCHAIN_SERVICE: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9._-]{1,100}$/, 'letters, digits, dots, dashes and underscores')
+    .default('social-autopilot'),
   PORT: z.coerce.number().int().positive().default(3000),
   /**
    * The API has no authentication yet (TODO(auth)): it listens on localhost only unless HOST

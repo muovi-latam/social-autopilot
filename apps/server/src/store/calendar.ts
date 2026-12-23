@@ -1,13 +1,15 @@
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import type { CalendarEntry, Platform } from '@social-autopilot/core';
+import { calendarCoverOf } from '@social-autopilot/core';
 import type { Database } from '../db/types.js';
 import { getPost } from './posts.js';
 
 /**
  * The calendar (issue #11): a brand's posts in a time range. A scheduled post is in the range
  * when its time is; a published one when it was published (or scheduled); a post with no time
- * yet when its topic's planned day, in the brand's time zone, is.
+ * yet when its topic's planned day, in the brand's time zone, is. Each entry carries its cover
+ * (issue #44), so the calendar shows its thumbnails from this one request.
  */
 
 type Db = Kysely<Database>;
@@ -100,6 +102,7 @@ export async function listCalendar(db: Db, range: CalendarRange): Promise<Calend
             mode: post.publications[0].mode,
           }
         : null,
+      cover: calendarCoverOf(post),
     });
   }
   return entries;

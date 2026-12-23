@@ -587,6 +587,69 @@ describeWithDb('the calendar', () => {
   });
 });
 
+describeWithDb('the calendar covers', () => {
+  it('gives each post its cover and render status, so the calendar needs no request per post', async () => {
+    const { db, brandId, post } = await setup();
+    const text = await post(CLEAN, { platform: 'x' });
+    const carousel = await post(`${CLEAN} Image generated with AI`, {
+      format: 'image',
+      content: { mediaPlan: AI_PLAN },
+    });
+    const range = {
+      brandId,
+      from: '2026-01-12T00:00:00Z',
+      to: '2026-01-19T00:00:00Z',
+      timeZone: 'UTC',
+    };
+    const coverOf = async (id: string) =>
+      (await listCalendar(db, range)).find((e) => e.post.id === id)?.cover;
+
+    expect(await coverOf(text.id)).toEqual({
+      kind: 'text',
+      renderStatus: 'none',
+      file: null,
+      url: null,
+      slideCount: 0,
+    });
+    // Queued by the database when the version was written.
+    expect(await coverOf(carousel.id)).toMatchObject({ kind: 'pending', renderStatus: 'queued' });
+
+    const versionId = latest(carousel).id;
+    await markRendered(db, versionId);
+    const set = await db
+      .selectFrom('render_sets')
+      .select('id')
+      .where('post_version_id', '=', versionId)
+      .executeTakeFirstOrThrow();
+    const slide = (index: number) => ({
+      render_set_id: set.id,
+      post_version_id: versionId,
+      kind: 'image' as const,
+      index,
+      storage_key: `renders/${set.id}/${index}.png`,
+      mime: 'image/png' as const,
+      width: 1080,
+      height: 1350,
+      duration_seconds: null,
+      size_bytes: 1000,
+      report: JSON.stringify({}),
+    });
+    const inserted = await db
+      .insertInto('renders')
+      .values([slide(1), slide(0)])
+      .returning(['id', 'index'])
+      .execute();
+    const first = need(inserted.find((r) => r.index === 0));
+    expect(await coverOf(carousel.id)).toMatchObject({
+      kind: 'image',
+      renderStatus: 'done',
+      file: { id: first.id, index: 0, kind: 'image' },
+      url: `/renders/${first.id}/file`,
+      slideCount: 2,
+    });
+  });
+});
+
 describeWithDb('the calendar API', () => {
   it('serves the calendar, the gate, edits and proposals over HTTP', async () => {
     const { db, brandId, kit, post, deps } = await setup();

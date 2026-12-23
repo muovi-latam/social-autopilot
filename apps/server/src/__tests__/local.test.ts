@@ -1,9 +1,18 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { localConfig, startLocalApp } from '../local.js';
+import { memorySecretStore } from '../secrets/store.js';
 
 /**
  * The local app (`social-autopilot start`) on a fresh data folder: the embedded database, the
@@ -22,6 +31,12 @@ const freePort = () =>
       server.close(() => done(typeof address === 'object' && address ? address.port : 0));
     });
   });
+
+/** True when any file under `dir` contains `text`. */
+const anyFileContains = (dir: string, text: string): boolean =>
+  readdirSync(dir, { recursive: true, withFileTypes: true }).some(
+    (e) => e.isFile() && readFileSync(join(e.parentPath, e.name)).includes(text),
+  );
 
 function webDir(): string {
   const dir = join(root, 'web');
@@ -46,7 +61,7 @@ describe('local app', () => {
     );
   });
 
-  it('starts on a fresh data folder, answers, stops, and starts again on the same folder', async () => {
+  it('starts on a fresh data folder, answers, stops, and starts again on the same folder, with its keys in the keychain', async () => {
     const dataDir = join(root, 'data');
     const env = {
       DATA_DIR: dataDir,
@@ -54,9 +69,19 @@ describe('local app', () => {
       NODE_ENV: 'development',
       PLAN_TIMEZONE: 'UTC',
     };
-    const quiet = { log: () => undefined, warn: () => undefined, httpLog: false, webDir: webDir() };
+    // The keychain, in memory: the test never touches the machine's.
+    const secrets = memorySecretStore();
+    const quiet = {
+      log: () => undefined,
+      warn: () => undefined,
+      httpLog: false,
+      webDir: webDir(),
+      secrets,
+    };
 
     const first = await startLocalApp({ env, ...quiet });
+    const key = secrets.values.get('TOKEN_ENCRYPTION_KEY');
+    const mediaSecret = secrets.values.get('MEDIA_URL_SECRET');
     try {
       expect(first.database).toBe(`embedded Postgres in ${resolve(dataDir)}`);
       const health = await fetch(`${first.url}/api/health`);
@@ -67,6 +92,15 @@ describe('local app', () => {
       expect(await (await fetch(`${first.url}/api/brand`)).json()).toMatchObject({
         slug: 'example',
       });
+      // Generated on the first start, used by the app, never returned by the API.
+      expect(key).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+      expect(mediaSecret?.length).toBeGreaterThanOrEqual(32);
+      expect(first.config.TOKEN_ENCRYPTION_KEY).toBe(key);
+      for (const path of ['/api/connections', '/api/brand', '/api/health']) {
+        const body = await (await fetch(`${first.url}${path}`)).text();
+        expect(body).not.toContain(key);
+        expect(body).not.toContain(mediaSecret);
+      }
       // One process at a time on a data folder.
       await expect(startLocalApp({ env, ...quiet })).rejects.toThrow(/in use/);
     } finally {
@@ -74,10 +108,16 @@ describe('local app', () => {
     }
     expect(existsSync(join(dataDir, 'postgres'))).toBe(true);
     expect(existsSync(join(dataDir, 'social-autopilot.lock'))).toBe(false);
+    // The keys stay in the keychain: nothing in the data folder holds them.
+    expect(anyFileContains(dataDir, key ?? '')).toBe(false);
+    expect(anyFileContains(dataDir, mediaSecret ?? '')).toBe(false);
 
     const second = await startLocalApp({ env, ...quiet });
     try {
       expect((await fetch(`${second.url}/api/health`)).status).toBe(200);
+      // The same keys again: nothing regenerated.
+      expect(second.config.TOKEN_ENCRYPTION_KEY).toBe(key);
+      expect(secrets.values.get('MEDIA_URL_SECRET')).toBe(mediaSecret);
       // The brand row created on the first start is still there.
       expect(await (await fetch(`${second.url}/api/brand`)).json()).toMatchObject({
         slug: 'example',

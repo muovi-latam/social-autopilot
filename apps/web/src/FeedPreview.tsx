@@ -1,4 +1,4 @@
-import type { CalendarEntry, PostDetail } from '@social-autopilot/core';
+import type { CalendarEntry } from '@social-autopilot/core';
 import { PostCover } from './PostThumb';
 
 /**
@@ -8,13 +8,11 @@ import { PostCover } from './PostThumb';
  */
 export function FeedPreview({
   entries,
-  details,
   brandName,
   monthLabel,
   onOpen,
 }: {
   entries: CalendarEntry[];
-  details: ReadonlyMap<string, PostDetail>;
   brandName: string;
   monthLabel: string;
   onOpen: (entry: CalendarEntry) => void;
@@ -46,11 +44,7 @@ export function FeedPreview({
                   aria-label={`Post ${i + 1} of ${entries.length}, ${entry.post.status}: ${entry.topicTitle ?? entry.excerpt}`}
                   onClick={() => onOpen(entry)}
                 >
-                  <PostCover
-                    entry={entry}
-                    detail={details.get(entry.post.id)}
-                    className="aspect-[3/4] w-full"
-                  />
+                  <PostCover entry={entry} className="aspect-[3/4] w-full" />
                 </button>
               </li>
             ))}

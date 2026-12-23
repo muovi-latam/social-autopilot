@@ -31,13 +31,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install ffmpeg (packages/render video tests)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # No system ffmpeg: the video tests run on the one npm installs (ffmpeg-static).
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
       # The database tests on Postgres (TEST_DATABASE_URL, the service above)…
       - run: npm run test
+        env:
+          FFMPEG_REQUIRED: bundled
       # …and again on the embedded Postgres the local app uses (PGlite, in memory).
       - name: Server tests on the embedded Postgres
         run: npm run test --workspace apps/server
@@ -65,6 +66,19 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # The real video render, on the ffmpeg bundled for this system (the test fails if it is
+      # skipped or another binary is used).
+      - name: Render a video with the bundled ffmpeg
+        run: npx vitest run --root packages/render video.test
+        env:
+          FFMPEG_REQUIRED: bundled
+      # The keychain: a throwaway entry saved, read and deleted (macOS Keychain, Windows
+      # Credential Manager); on Linux, without a Secret Service, the reason must be given.
+      - name: System keychain
+        run: npx vitest run --root apps/server src/secrets
+        timeout-minutes: 5
+        env:
+          KEYCHAIN_TEST: '1'
       - run: npm run build
       - name: Start on a fresh data folder and check it answers
         run: node scripts/smoke-start.mjs

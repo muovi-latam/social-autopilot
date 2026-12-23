@@ -18,12 +18,12 @@ import { fetchCalendar, fetchConnections, fetchPost, fetchTopics, schedulePost }
 import type { CalendarFilters } from './calendarView';
 import {
   NO_AUDIENCE,
-  coverOf,
   feedOrder,
   hashParams,
   hashWith,
   matchesFilters,
   parseFilters,
+  pollRenders,
   writeFilters,
 } from './calendarView';
 import { FeedPreview } from './FeedPreview';
@@ -46,9 +46,6 @@ export const STATUS_STYLE: Record<PostStatus, string> = {
   rejected: 'border-amber-300 bg-amber-100 text-amber-900',
 };
 const LEGEND: PostStatus[] = ['draft', 'approved', 'scheduled', 'published', 'failed', 'rejected'];
-/** How many post details (for the covers) load at once. */
-const DETAIL_CONCURRENCY = 4;
-
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Day of the week of an ISO date, Monday = 0. */
@@ -99,25 +96,11 @@ const ARROW_DAYS: Record<string, number> = {
 
 type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready' };
 
-/** Runs `fn` over `items`, at most `limit` at a time. */
-async function eachLimited<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
-  const queue = [...items];
-  const workers = Array.from({ length: Math.min(limit, queue.length) }, async () => {
-    for (let item = queue.shift(); item !== undefined; item = queue.shift()) await fn(item);
-  });
-  await Promise.all(workers);
-}
-
-/** A render the worker has not finished: its cover is worth fetching again on a refresh. */
-const renderInProgress = (detail: PostDetail | undefined) => {
-  const cover = coverOf(detail);
-  return cover.kind === 'pending' && (cover.status === 'queued' || cover.status === 'rendering');
-};
-
 /**
  * Month and week views of the brand's posts, with the post panel (issue #11): each post as a
  * thumbnail of its render with its platform and status, filters kept in the URL, the Instagram
- * feed preview and a full-size viewer (issue #44).
+ * feed preview and a full-size viewer (issue #44). The thumbnails come with the calendar, in one
+ * request; while a post shown is queued or rendering, the calendar asks again every 10 s.
  */
 export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSpend: () => void }) {
   const timeZone = brand?.timezone ?? 'UTC';
@@ -128,6 +111,7 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
     parseFilters(hashParams(window.location.hash)),
   );
   const [entries, setEntries] = useState<CalendarEntry[]>([]);
+  /** The details of the posts open in the viewer (their slides and text). */
   const [details, setDetails] = useState<ReadonlyMap<string, PostDetail>>(() => new Map());
   const [audiences, setAudiences] = useState<ReadonlyMap<string, string | null>>(() => new Map());
   const [viewing, setViewing] = useState<string | null>(null);
@@ -140,8 +124,6 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
   const statusId = useId();
   const audienceId = useId();
   const dragged = useRef<string | null>(null);
-  /** The version each post's detail was fetched for: a new version fetches it again. */
-  const fetchedFor = useRef(new Map<string, string | null>());
 
   /** Sets the filters and keeps them in the URL (`#/calendar?platform=…&status=…`). */
   const setFilters = (next: CalendarFilters) => {
@@ -186,27 +168,6 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
-
-  // Each post's detail, for its cover: fetched once per version, a few at a time.
-  useEffect(() => {
-    const wanted = entries.filter(
-      (e) =>
-        !fetchedFor.current.has(e.post.id) ||
-        fetchedFor.current.get(e.post.id) !== e.latestVersionId,
-    );
-    if (wanted.length === 0) return;
-    for (const e of wanted) fetchedFor.current.set(e.post.id, e.latestVersionId);
-    // Not aborted on a new range: a detail that arrives late is kept for when it is shown again.
-    void eachLimited(wanted, DETAIL_CONCURRENCY, async (e) => {
-      try {
-        const detail = await fetchPost(e.post.id);
-        setDetails((prev) => new Map(prev).set(detail.id, detail));
-      } catch {
-        // Not fatal: the thumbnail keeps its placeholder; the next refresh tries again.
-        fetchedFor.current.delete(e.post.id);
-      }
-    });
-  }, [entries]);
 
   // The audience of each post's topic, from the topics of the weeks shown (and the week before,
   // for a post scheduled after its topic's week).
@@ -259,6 +220,16 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
     () => entries.filter((e) => matchesFilters(e, audienceOf, filters)),
     [entries, audienceOf, filters],
   );
+
+  // While a post shown is queued or rendering, ask again every 10 s; stop when none is.
+  useEffect(() => {
+    const controller = new AbortController();
+    const stop = pollRenders(shown, () => void refresh(controller.signal));
+    return () => {
+      stop();
+      controller.abort();
+    };
+  }, [shown, refresh]);
   const feed = useMemo(
     () => feedOrder(entries, monthOf(anchor), timeZone),
     [entries, anchor, timeZone],
@@ -288,6 +259,24 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
     }
     return map;
   }, [shown, timeZone]);
+
+  /**
+   * Opens the viewer on a post and loads it and its topic's other platforms in full (their slides
+   * and text), each time, so it shows the latest render.
+   */
+  const openViewer = (entry: CalendarEntry) => {
+    setViewing(entry.post.id);
+    const ids = entry.post.topicId
+      ? entries.filter((e) => e.post.topicId === entry.post.topicId).map((e) => e.post.id)
+      : [entry.post.id];
+    for (const id of ids) {
+      fetchPost(id)
+        .then((detail) => setDetails((prev) => new Map(prev).set(detail.id, detail)))
+        .catch(() => {
+          // Not fatal: the viewer says it is loading; opening it again tries again.
+        });
+    }
+  };
 
   /** Moves an approved or scheduled post to another day, keeping its time of day. */
   const moveTo = async (postId: string, day: string) => {
@@ -344,14 +333,13 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
         e.preventDefault();
         void moveTo(entry.post.id, addDays(day, delta));
       }}
-      onClick={() => setViewing(entry.post.id)}
+      onClick={() => openViewer(entry)}
       aria-haspopup="dialog"
       aria-label={entryLabel(entry, timeOf(entry))}
       className="block w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
     >
       <PostThumb
         entry={entry}
-        detail={details.get(entry.post.id)}
         time={timeOf(entry)}
         selected={selected === entry.post.id}
         statusClass={STATUS_STYLE[entry.post.status]}
@@ -638,11 +626,6 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
                 onClose={() => setSelected(null)}
                 onChange={async () => {
                   onSpend();
-                  // The changed post, and any render still running, load their covers again.
-                  fetchedFor.current.delete(selected);
-                  for (const [id, detail] of details) {
-                    if (renderInProgress(detail)) fetchedFor.current.delete(id);
-                  }
                   await refresh();
                 }}
               />
@@ -651,10 +634,9 @@ export function CalendarPage({ brand, onSpend }: { brand: BrandInfo | null; onSp
           {view === 'month' && (
             <FeedPreview
               entries={feed}
-              details={details}
               brandName={brand?.name ?? 'Your brand'}
               monthLabel={monthLabel(anchor)}
-              onOpen={(entry) => setViewing(entry.post.id)}
+              onOpen={openViewer}
             />
           )}
         </div>
