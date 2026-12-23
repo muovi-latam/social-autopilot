@@ -1,5 +1,8 @@
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { extname, join } from 'node:path';
 import Fastify from 'fastify';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z, ZodError } from 'zod';
 import type {
   BrandInfo,
@@ -131,9 +134,68 @@ const brandQuerySchema = z.object({ brandId: z.string().uuid().optional() });
 const weekQuerySchema = brandQuerySchema.extend({ weekStart: weekStartSchema.optional() });
 const idParamsSchema = z.object({ id: z.string().uuid() });
 
+/** The built web app, served by the API itself (the local app: one program, one address). */
+export interface WebAppOptions {
+  /** The web app's build (apps/web/dist): index.html and assets/. */
+  dir: string;
+}
+
+const WEB_TYPES: Record<string, string> = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json',
+  '.map': 'application/json',
+};
+
+/** A file name Vite writes into assets/: no folders, so nothing outside it can be named. */
+const ASSET_NAME = /^[\w.-]+$/;
+
+/**
+ * Serves the web app at `/` and its assets, with the API under `/api` (as nginx does in Docker:
+ * the web app calls `/api/...`). The API has no route at `/` or under `/assets`, so the two
+ * never meet.
+ */
+function registerWebApp(app: FastifyInstance, web: WebAppOptions): void {
+  const send = async (reply: FastifyReply, path: string, cache: string): Promise<unknown> => {
+    const found = await stat(path).catch(() => null);
+    if (!found?.isFile()) return reply.code(404).send({ error: 'not found' });
+    return reply
+      .type(WEB_TYPES[extname(path)] ?? 'application/octet-stream')
+      .header('cache-control', cache)
+      .header('x-content-type-options', 'nosniff')
+      .send(createReadStream(path));
+  };
+  // index.html names the current assets, so it is never cached; the assets' names carry a hash.
+  app.get('/', (_request, reply) => send(reply, join(web.dir, 'index.html'), 'no-cache'));
+  app.get('/assets/:file', (request, reply) => {
+    const { file } = request.params as { file: string };
+    if (!ASSET_NAME.test(file) || file.startsWith('.')) {
+      return reply.code(404).send({ error: 'not found' });
+    }
+    return send(reply, join(web.dir, 'assets', file), 'public, max-age=31536000, immutable');
+  });
+}
+
+/** `/api/x` → `/x`: the API's routes, behind the prefix the web app calls. */
+export function stripApiPrefix(url: string): string {
+  if (url !== '/api' && !url.startsWith('/api/') && !url.startsWith('/api?')) return url;
+  const rest = url.slice('/api'.length);
+  return rest.startsWith('/') ? rest : `/${rest}`;
+}
+
 export function buildApp(
   deps: AppDeps,
-  options: { logger?: boolean; logStream?: { write(line: string): void } } = {},
+  options: {
+    logger?: boolean;
+    logStream?: { write(line: string): void };
+    /** Also serve the web app, with the API under `/api`. */
+    web?: WebAppOptions;
+  } = {},
 ): FastifyInstance {
   const app = Fastify({
     logger: options.logStream
@@ -141,7 +203,11 @@ export function buildApp(
       : options.logger
         ? loggerOptions()
         : false,
+    ...(options.web
+      ? { rewriteUrl: (req: { url?: string }) => stripApiPrefix(req.url ?? '/') }
+      : {}),
   });
+  if (options.web) registerWebApp(app, options.web);
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof StoreError) {

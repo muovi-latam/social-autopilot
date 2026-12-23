@@ -2,24 +2,39 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe } from 'vitest';
-import { createDatabase } from '../../db/database.js';
+import { createDatabase, createEmbeddedDatabase } from '../../db/database.js';
 import { migrateToLatest } from '../../db/migrator.js';
+import { openEmbeddedPostgres } from '../../db/pglite.js';
 import type { Database } from '../../db/types.js';
 
 /**
- * Database tests run against a real Postgres named by TEST_DATABASE_URL. Each test file gets
- * its own schema with every migration applied, and the tables are emptied before each test.
- * The schemas are dropped once all files have finished (see globalSetup.ts).
- * Without TEST_DATABASE_URL the tests are skipped, with a warning.
+ * Database tests run on one of the two databases the app supports, with every migration
+ * applied, and the tables emptied before each test:
+ * - `postgres`: a real Postgres named by TEST_DATABASE_URL. Each test file gets its own schema,
+ *   dropped once all files have finished (see globalSetup.ts).
+ * - `pglite`: the embedded Postgres of the local app, in memory, one per test file.
+ * TEST_DB_BACKEND picks one; by default `postgres` when TEST_DATABASE_URL is set, else `pglite`.
  */
 const url = process.env.TEST_DATABASE_URL;
 
-/**
- * `describe` when a test database is configured; otherwise the suite is skipped and its name
- * says why. (vitest.config.ts also prints a warning once per run.)
- */
+export type TestDbBackend = 'postgres' | 'pglite';
+
+export function testDbBackend(env: NodeJS.ProcessEnv = process.env): TestDbBackend {
+  const chosen = env.TEST_DB_BACKEND?.trim() || (env.TEST_DATABASE_URL ? 'postgres' : 'pglite');
+  if (chosen !== 'postgres' && chosen !== 'pglite') {
+    throw new Error(`TEST_DB_BACKEND=${chosen}: use postgres or pglite`);
+  }
+  if (chosen === 'postgres' && !env.TEST_DATABASE_URL) {
+    throw new Error('TEST_DB_BACKEND=postgres needs TEST_DATABASE_URL');
+  }
+  return chosen;
+}
+
+const backend = testDbBackend();
+
+/** `describe`, for a suite that needs the test database (kept as a seam for both backends). */
 export const describeWithDb = (name: string, fn: () => void) =>
-  url ? describe(name, fn) : describe.skip(`${name} (skipped: TEST_DATABASE_URL is not set)`, fn);
+  describe(`${name} [${backend}]`, fn);
 
 const TABLES = [
   'manual_reminders',
@@ -57,14 +72,20 @@ export function useTestDatabase(): () => Kysely<Database> {
   const schema = `test_${randomUUID().replaceAll('-', '')}`;
 
   beforeAll(async () => {
-    if (!url) return;
+    if (backend === 'pglite') {
+      db = createEmbeddedDatabase(await openEmbeddedPostgres());
+      const { error } = await migrateToLatest(db);
+      if (error) throw error;
+      return;
+    }
+    if (!url) throw new Error('TEST_DATABASE_URL is not set');
     const admin = createDatabase(url, { max: 1 });
     await sql`create schema ${sql.id(schema)}`.execute(admin);
     await admin.destroy();
     db = createDatabase(url, { searchPath: schema, max: 10 });
     const { error } = await migrateToLatest(db, { schema });
     if (error) throw error;
-  });
+  }, 120_000);
 
   beforeEach(async () => {
     if (db) await sql`truncate ${sql.join(TABLES.map((t) => sql.id(t)))} cascade`.execute(db);

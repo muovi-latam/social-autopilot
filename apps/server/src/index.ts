@@ -1,19 +1,12 @@
-import { buildApp } from './app.js';
-import { budgetPolicyFrom, loadConfig } from './config.js';
+import { loadConfig, requireDatabaseUrl } from './config.js';
 import { createDatabase } from './db/database.js';
-import { createRepository } from './repository.js';
 import { createRuntime } from './runtime.js';
+import { createApiServer } from './server.js';
 
 const config = loadConfig();
-const db = createDatabase(config.DATABASE_URL);
+const db = createDatabase(requireDatabaseUrl(config, 'the API server'));
 const runtime = await createRuntime(config, db);
-const app = buildApp(
-  createRepository(db, budgetPolicyFrom(config), runtime, {
-    timeZone: config.PLAN_TIMEZONE,
-    secureCookie: config.META_REDIRECT_URI?.startsWith('https:') ?? false,
-  }),
-  { logger: true },
-);
+const app = createApiServer(config, db, runtime);
 
 const shutdown = async () => {
   await app.close();

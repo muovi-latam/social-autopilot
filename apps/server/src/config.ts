@@ -67,7 +67,18 @@ const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
 export const envSchema = z.object({
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  /**
+   * A Postgres server (Docker, a managed database). Without it, `social-autopilot start` keeps
+   * the database in an embedded Postgres in DATA_DIR; the separate server and worker processes
+   * (Docker) require it.
+   */
+  DATABASE_URL: optional(z.string().min(1)),
+  /**
+   * The local app's data folder (`social-autopilot start` without DATABASE_URL): the embedded
+   * database and, unless MEDIA_DIR is set, the media library. Defaults to the user data folder
+   * of the system (see dataDir.ts).
+   */
+  DATA_DIR: optional(z.string().trim().min(1)),
   PORT: z.coerce.number().int().positive().default(3000),
   /**
    * The API has no authentication yet (TODO(auth)): it listens on localhost only unless HOST
@@ -238,6 +249,19 @@ export function reminderWebhookFrom(config: Config): { url: string; secret: stri
     );
   }
   return { url: config.MANUAL_REMINDER_WEBHOOK_URL, secret: config.MANUAL_REMINDER_WEBHOOK_SECRET };
+}
+
+/**
+ * DATABASE_URL, for a process that cannot use the embedded database: the API server and the
+ * worker run as separate processes only against a Postgres server, and the embedded database
+ * has one session, so it needs both in one process (`social-autopilot start`).
+ */
+export function requireDatabaseUrl(config: Pick<Config, 'DATABASE_URL'>, what: string): string {
+  if (config.DATABASE_URL) return config.DATABASE_URL;
+  throw new Error(
+    `DATABASE_URL is required to run ${what} on its own. To run on this computer without a ` +
+      'database server, use `social-autopilot start` (the API and the worker in one process).',
+  );
 }
 
 /** The part of the configuration the budget checks read. */

@@ -36,10 +36,35 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      # The database tests on Postgres (TEST_DATABASE_URL, the service above)…
       - run: npm run test
+      # …and again on the embedded Postgres the local app uses (PGlite, in memory).
+      - name: Server tests on the embedded Postgres
+        run: npm run test --workspace apps/server
+        env:
+          TEST_DB_BACKEND: pglite
       - run: npm run build
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Skill tests
         run: python3 -I -m unittest discover -s skills/_lib/tests
+
+  # The local app, `social-autopilot start`, on each system: a fresh data folder, then the same
+  # folder again; /api/health and the web app must answer, and the app must stop.
+  local-app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Start on a fresh data folder and check it answers
+        run: node scripts/smoke-start.mjs

@@ -14,6 +14,7 @@
   ],
   "scripts": {
     "dev": "concurrently -n api,worker,web -c blue,magenta,green \"npm run dev -w apps/server\" \"npm run dev:worker -w apps/server\" \"npm run dev -w apps/web\"",
+    "start": "npm run build && social-autopilot start",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint . && prettier --check .",
@@ -21,6 +22,9 @@
     "test": "npm run test --workspaces --if-present",
     "db:migrate": "npm run db:migrate --workspace apps/server",
     "tokens:rotate": "npm run tokens:rotate --workspace apps/server"
+  },
+  "dependencies": {
+    "@social-autopilot/server": "*"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -378,45 +378,111 @@ export interface PendingVideoJob {
   job: unknown;
 }
 
+/** A pending job claimed by this worker until `lease`. */
+export interface ClaimedVideoJob extends PendingVideoJob {
+  lease: Date;
+}
+
 export type VideoJobOutcome =
   | { status: 'pending' }
   | { status: 'done'; mediaId: string; slot: RenderSlot }
   | { status: 'failed'; error: string; slot: RenderSlot; check: RenderCheck };
 
 /**
- * Handles one pending video job under a row lock held for the whole poll, so two workers never
- * poll the same job and its outcome is written once (a finished job cannot change again: see
- * the trigger in migration 0006). The render set's slot and checks are updated in the same
- * transaction. Returns the job's id, or null when no job was waiting.
+ * Takes the oldest pending video job of the brand whose render set is free, with the set's
+ * lease (`locked_until`): two workers never poll the same job, and a job whose worker died is
+ * taken again once the lease runs out. A short transaction: no lock is held while the job is
+ * polled. A set waiting for video jobs is not rendered (claimRenderSet), so the set's lease is
+ * free for this. Returns the job and the lease's end, which also identifies the claim.
  */
-export async function withPendingVideoJob(
+export async function claimVideoJob(
   db: Db,
   brandId: string,
-  handle: (job: PendingVideoJob) => Promise<VideoJobOutcome>,
+  leaseMs: number,
   excludeIds: readonly string[] = [],
-): Promise<string | null> {
+): Promise<ClaimedVideoJob | null> {
   return db.transaction().execute(async (trx) => {
     const row = await trx
-      .selectFrom('render_video_jobs')
-      .selectAll()
-      .where('status', '=', 'pending')
-      .where('render_set_id', 'in', (eb) =>
-        eb.selectFrom('render_sets').select('id').where('brand_id', '=', brandId),
+      .selectFrom('render_video_jobs as j')
+      .innerJoin('render_sets as s', 's.id', 'j.render_set_id')
+      .select(['j.id', 'j.render_set_id', 'j.slot_index', 'j.job'])
+      .where('j.status', '=', 'pending')
+      .where('s.brand_id', '=', brandId)
+      .where((w) =>
+        w.or([w('s.locked_until', 'is', null), w('s.locked_until', '<', sql<Date>`now()`)]),
       )
-      .$if(excludeIds.length > 0, (q) => q.where('id', 'not in', [...excludeIds]))
-      .orderBy('created_at')
+      .$if(excludeIds.length > 0, (q) => q.where('j.id', 'not in', [...excludeIds]))
+      .orderBy('j.created_at')
       .limit(1)
       .forUpdate()
       .skipLocked()
       .executeTakeFirst();
     if (!row) return null;
-    const outcome = await handle({
+    // Whole milliseconds, so the lease read back into a Date still names this claim exactly.
+    const set = await trx
+      .updateTable('render_sets')
+      .set({
+        locked_until: sql<Date>`date_trunc('milliseconds', now() + ${`${Math.ceil(leaseMs / 1000)} seconds`}::interval)`,
+      })
+      .where('id', '=', row.render_set_id)
+      .returning('locked_until')
+      .executeTakeFirstOrThrow();
+    if (!set.locked_until) throw new Error(`render set ${row.render_set_id}: lease not taken`);
+    return {
       id: row.id,
       renderSetId: row.render_set_id,
       slotIndex: row.slot_index,
       job: row.job,
-    });
-    if (outcome.status === 'pending') return row.id;
+      lease: set.locked_until,
+    };
+  });
+}
+
+/** Gives a claimed job's render set back, unless the lease ran out and another took it. */
+export async function releaseVideoJob(db: Db, claimed: ClaimedVideoJob): Promise<void> {
+  await db
+    .updateTable('render_sets')
+    .set({ locked_until: null })
+    .where('id', '=', claimed.renderSetId)
+    .where('locked_until', '=', claimed.lease)
+    .execute();
+}
+
+/**
+ * Writes a claimed job's outcome once, in one short transaction with the render set's slot and
+ * checks, and gives the set back. A finished job cannot change again (the trigger of migration
+ * 0006), so when another worker settled it first nothing is written. Returns whether this call
+ * wrote it.
+ */
+export async function settleVideoJob(
+  db: Db,
+  claimed: ClaimedVideoJob,
+  outcome: Exclude<VideoJobOutcome, { status: 'pending' }>,
+): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    const job = await trx
+      .selectFrom('render_video_jobs')
+      .select('status')
+      .where('id', '=', claimed.id)
+      .forUpdate()
+      .executeTakeFirst();
+    const set = await trx
+      .selectFrom('render_sets')
+      .select(['slots', 'checks', 'locked_until'])
+      .where('id', '=', claimed.renderSetId)
+      .forUpdate()
+      .executeTakeFirst();
+    const ours = set?.locked_until?.getTime() === claimed.lease.getTime();
+    if (job?.status !== 'pending') {
+      if (ours) {
+        await trx
+          .updateTable('render_sets')
+          .set({ locked_until: null })
+          .where('id', '=', claimed.renderSetId)
+          .execute();
+      }
+      return false;
+    }
     await trx
       .updateTable('render_video_jobs')
       .set({
@@ -425,27 +491,59 @@ export async function withPendingVideoJob(
         media_id: outcome.status === 'done' ? outcome.mediaId : null,
         error: outcome.status === 'failed' ? outcome.error : null,
       })
-      .where('id', '=', row.id)
+      .where('id', '=', claimed.id)
       .execute();
-    const set = await trx
-      .selectFrom('render_sets')
-      .select(['slots', 'checks'])
-      .where('id', '=', row.render_set_id)
-      .forUpdate()
-      .executeTakeFirst();
     if (set) {
       const slots = renderSlotSchema
         .array()
         .parse(set.slots ?? [])
-        .map((s) => (s.slotIndex === row.slot_index ? outcome.slot : s));
+        .map((s) => (s.slotIndex === claimed.slotIndex ? outcome.slot : s));
       const checks = renderCheckSchema.array().parse(set.checks ?? []);
       if (outcome.status === 'failed') checks.push(outcome.check);
       await trx
         .updateTable('render_sets')
-        .set({ slots: JSON.stringify(slots), checks: JSON.stringify(checks) })
-        .where('id', '=', row.render_set_id)
+        .set({
+          slots: JSON.stringify(slots),
+          checks: JSON.stringify(checks),
+          ...(ours ? { locked_until: null } : {}),
+        })
+        .where('id', '=', claimed.renderSetId)
         .execute();
     }
-    return row.id;
+    return true;
   });
+}
+
+/**
+ * Handles one pending video job: claims it (claimVideoJob), runs `handle` with no transaction
+ * open (it polls the provider and saves the clip), then settles the outcome (settleVideoJob).
+ * A `pending` outcome or an error gives the job back as it was, for the next sweep; its cost is
+ * settled once whatever happens (store/costs.ts). Returns the job's id, or null when no job was
+ * waiting.
+ */
+export async function withPendingVideoJob(
+  db: Db,
+  brandId: string,
+  leaseMs: number,
+  handle: (job: PendingVideoJob) => Promise<VideoJobOutcome>,
+  excludeIds: readonly string[] = [],
+): Promise<string | null> {
+  const claimed = await claimVideoJob(db, brandId, leaseMs, excludeIds);
+  if (!claimed) return null;
+  let settled = false;
+  try {
+    const outcome = await handle({
+      id: claimed.id,
+      renderSetId: claimed.renderSetId,
+      slotIndex: claimed.slotIndex,
+      job: claimed.job,
+    });
+    if (outcome.status !== 'pending') {
+      await settleVideoJob(db, claimed, outcome);
+      settled = true;
+    }
+  } finally {
+    if (!settled) await releaseVideoJob(db, claimed);
+  }
+  return claimed.id;
 }

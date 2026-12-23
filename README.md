@@ -28,12 +28,36 @@ Every week it:
 
 Small and mid-sized businesses and product teams that want a steady, useful social presence without a full-time social media team. It was started by [Muovi](https://www.muovi.com.ar), a local services marketplace in Argentina, which is its first user.
 
+## Run it on your computer
+
+You need Node.js 22 or later (see `.nvmrc`) and nothing else: no Docker and no database server. From a copy of this repository:
+
+```sh
+npm install && npm start
+```
+
+`npm start` builds the app and runs `social-autopilot start`, one program with the API, the worker (the schedules) and the web app. Open http://127.0.0.1:3000; it listens on this computer only. Stop it with Ctrl+C. Once built, `npx social-autopilot start` starts it without building again.
+
+Without your own `models.yaml`, `sources.yaml` and brand kit it runs on the committed examples (the fictional Acme Plumbing brand), and the AI steps stay off until their keys are set (see [Configuration](#configuration)); settings are read from the environment and from a `.env` file at the repository root.
+
+**Your data** is kept in one folder: the database (an embedded Postgres, [PGlite](https://pglite.dev), in `postgres/`) and the media library (`media/`).
+
+| System | Data folder |
+|---|---|
+| macOS | `~/Library/Application Support/social-autopilot` |
+| Windows | `%APPDATA%\social-autopilot` |
+| Linux | `$XDG_DATA_HOME/social-autopilot`, or `~/.local/share/social-autopilot` |
+
+`DATA_DIR` puts it somewhere else, and `MEDIA_DIR` moves only the media library. One copy of the app at a time can use a data folder. **To back it up, stop the app and copy the whole folder**; copying it while the app runs can give a broken copy. To restore, stop the app and put the folder back.
+
+With `DATABASE_URL` set, `social-autopilot start` uses that Postgres server instead of the embedded one; the media library stays in the data folder.
+
 ## Development
 
 ### Requirements
 
 - Node.js 22 (see `.nvmrc`) and npm 10 or later
-- Docker with Docker Compose, for Postgres 16 and the full stack
+- Docker with Docker Compose, for Postgres 16 and the full stack (not needed for `npm start`)
 
 ### Layout
 
@@ -43,7 +67,7 @@ Small and mid-sized businesses and product teams that want a steady, useful soci
 | `packages/sources` | Source plugins (repository, RSS/Atom feeds, team notes) and `runSource`, the wrapper that applies the secret scanner, PII guard and length caps to every signal. See its [README](packages/sources/README.md). |
 | `packages/llm` | One interface for text (with tool calling), image, video (job-based: submit, poll, cancel) and speech models; `fetch`-only adapters for Anthropic, Google Gemini (text, images, Omni video, speech) and any OpenAI-compatible endpoint, plus OpenAI images, fal.ai, Replicate, Runway, ElevenLabs, a generic HTTP adapter configured in YAML and `none` (fall back to the media library); checked media downloads; the price table, the budget hook every paid call goes through, step routing from `models.example.yaml` and `dataBlock` for untrusted text. |
 | `packages/render` | Server-side rendering from the brand's templates: images and carousels with Satori and resvg (no browser), short videos with the `ffmpeg` binary; text auto-fit, focal-point crops, safe areas, the mandatory AI badge and a report (overflow, upscaled pictures, WCAG contrast, missing pictures). Pure functions, no database or network. See its [README](packages/render/README.md). |
-| `apps/server` | Fastify HTTP API (`src/index.ts`), the pg-boss worker (`src/worker.ts`), the weekly planner (`src/planner`), the drafter and its checks (`src/drafts`), the media library (`src/media`: upload checks, local and S3 storage), prompts in `prompts/`, source collection (`src/sources`) and the Postgres migrations (`src/db/migrations`). |
+| `apps/server` | Fastify HTTP API (`src/index.ts`), the pg-boss worker (`src/worker.ts`), the local app that runs both with the web app (`src/local.ts`, the `social-autopilot` command in `src/cli.ts`; the embedded Postgres adapter in `src/db/pglite.ts`), the weekly planner (`src/planner`), the drafter and its checks (`src/drafts`), the media library (`src/media`: upload checks, local and S3 storage), prompts in `prompts/`, source collection (`src/sources`) and the Postgres migrations (`src/db/migrations`). |
 | `apps/web` | Vite + React + Tailwind web app: the week's topics to approve, the drafts, the media library, the calendar, and the posts to put up by hand. |
 | `brands/example` | A fictional brand kit (Acme Plumbing) to copy from. |
 
@@ -56,7 +80,7 @@ cp sources.example.yaml sources.yaml
 docker compose up --build
 ```
 
-This starts Postgres, runs the migrations, and starts the API on http://localhost:3000, the worker, and the web app on http://localhost:8080.
+This starts Postgres, runs the migrations, and starts the API on http://localhost:3000, the worker, and the web app on http://localhost:8080. In Docker the API and the worker are separate services on Postgres 16; the embedded database of `npm start` is not used.
 
 ### Run locally
 
@@ -68,28 +92,31 @@ npm run db:migrate
 npm run dev        # API on :3000, worker, web on :5173
 ```
 
-The server and the worker read `.env` from the repository root; the web app proxies `/api` to the API. In development, a missing `models.yaml`, `sources.yaml` or `BRAND_KIT_DIR` falls back to the committed examples (the fictional Acme Plumbing brand) with a warning; with `NODE_ENV=production` they do not.
+The server and the worker read `.env` from the repository root; the web app proxies `/api` to the API. As two processes they need `DATABASE_URL` (the embedded database serves one process: use `npm start` for that). In development, a missing `models.yaml`, `sources.yaml` or `BRAND_KIT_DIR` falls back to the committed examples (the fictional Acme Plumbing brand) with a warning; with `NODE_ENV=production` they do not.
 
 ### Scripts
 
 | Script | What it does |
 |---|---|
+| `npm start` | Builds, then runs the local app (`social-autopilot start`) |
 | `npm run dev` | API and web app in watch mode |
 | `npm run build` | Builds every workspace |
 | `npm run typecheck` | TypeScript, every workspace |
 | `npm run lint` | ESLint and Prettier check |
 | `npm run test` | Vitest, every workspace |
-| `npm run db:migrate` | Applies pending migrations to `DATABASE_URL` |
+| `npm run db:migrate` | Applies pending migrations to `DATABASE_URL` (without it, to the data folder's database; `start` also does it) |
 | `npm run tokens:rotate` | Re-encrypts stored platform tokens with the current `TOKEN_ENCRYPTION_KEY` (see [Connections](#connections)) |
 
-The database tests run against a real Postgres named by `TEST_DATABASE_URL`; each test file creates its own schema, applies the migrations and drops it at the end. Without the variable they are skipped with a warning. Use a throwaway database:
+The database tests run on both databases the app supports. With `TEST_DATABASE_URL` they run on that Postgres server: each test file creates its own schema, applies the migrations, and the schemas are dropped at the end. Use a throwaway database:
 
 ```sh
 docker run -d --rm --name sa-test-pg -e POSTGRES_PASSWORD=pg -p 5433:5432 postgres:16-alpine
 TEST_DATABASE_URL=postgres://postgres:pg@localhost:5433/postgres npm run test
 ```
 
-CI runs install, typecheck, lint, test (with a Postgres 16 service, so the database tests run) and build on every push and pull request.
+Without it they run on the embedded Postgres of the local app, in memory, a new database per test file. `TEST_DB_BACKEND=postgres` or `pglite` picks one explicitly.
+
+CI runs install, typecheck, lint, test (the database tests on a Postgres 16 service, then the server tests again on the embedded Postgres) and build on every push and pull request, and starts the local app on Linux, macOS and Windows to check that it answers.
 
 ### Budget
 
@@ -263,7 +290,10 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 
 | Variable | Default | What it does |
 |---|---|---|
-| `HOST` | `127.0.0.1` | Address the API listens on |
+| `DATABASE_URL` | (none) | The Postgres server; required by the Docker services. Without it, `social-autopilot start` uses the embedded database in `DATA_DIR` |
+| `DATA_DIR` | the system's app data folder (see [Run it on your computer](#run-it-on-your-computer)) | The local app's data folder: the embedded database and, by default, the media library |
+| `PORT` | `3000` | Port of the API (and of the web app with `social-autopilot start`) |
+| `HOST` | `127.0.0.1` | Address the API listens on (`social-autopilot start` always uses 127.0.0.1) |
 | `NODE_ENV` | `development` | `production` turns off the fallbacks to the example configs |
 | `BRAND_KIT_DIR` | `brands/example` in development; required in production | The brand kit folder; its name is the brand's slug |
 | `BRAND_NAME` | the folder name | The brand's display name |
@@ -277,10 +307,10 @@ The API has **no authentication yet**: it listens on `127.0.0.1` by default (`HO
 | `MANUAL_REMINDER_WEBHOOK_URL` | (none) | Optional: where a reminder is POSTed when a post to put up by hand reaches its time (see [Posting by hand](#posting-by-hand)) |
 | `MANUAL_REMINDER_WEBHOOK_SECRET` | (none) | The reminder's HMAC-SHA256 key, at least 32 characters; required with the URL |
 | `MANUAL_REMINDER_CRON` | `* * * * *` | How often the worker looks for reminders to send (only with the URL) |
-| `APP_URL` | `http://localhost:8080` | The web app's address, for the link in reminders |
+| `APP_URL` | `http://localhost:8080` (`http://127.0.0.1:PORT` with `social-autopilot start`) | The web app's address, for the link in reminders |
 | `PLAN_TIMEZONE` | `UTC` | IANA time zone of the schedules and the brand's time zone on the calendar; weeks still start Monday 00:00 UTC |
 | `MEDIA_STORE` | `local` | Where library files live: `local` or `s3` |
-| `MEDIA_DIR` | `data/media` (`/data/media` in Docker, a volume) | The library's folder when `MEDIA_STORE=local` |
+| `MEDIA_DIR` | `data/media` (`/data/media` in Docker, a volume; `media/` in the data folder with `social-autopilot start`) | The library's folder when `MEDIA_STORE=local` |
 | `MEDIA_MAX_IMAGE_MB` / `MEDIA_MAX_VIDEO_MB` | `25` / `200` | Upload caps |
 | `MEDIA_REUSE_DAYS` | `21` | A library item used by a post is not picked again by the drafter for another topic within this many days |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` (`us-east-1`), `S3_PATH_STYLE` (`true`), `S3_PREFIX` | | S3-compatible storage (AWS S3, Cloudflare R2, MinIO…) for `MEDIA_STORE=s3` |

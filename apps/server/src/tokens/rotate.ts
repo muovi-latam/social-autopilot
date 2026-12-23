@@ -1,9 +1,12 @@
 import { loadConfig } from '../config.js';
-import { createDatabase } from '../db/database.js';
+import { openDatabase } from '../db/database.js';
 import { rotateTokens } from '../publishing/rotate.js';
 import { createTokenCipher } from '../publishing/tokenCrypto.js';
 
-/** `npm run tokens:rotate`: re-encrypts stored platform tokens with TOKEN_ENCRYPTION_KEY. */
+/**
+ * `npm run tokens:rotate`: re-encrypts stored platform tokens with TOKEN_ENCRYPTION_KEY, in
+ * DATABASE_URL or, without it, the local app's data folder (with the app stopped).
+ */
 async function main() {
   const config = loadConfig();
   if (!config.TOKEN_ENCRYPTION_KEY) {
@@ -15,7 +18,8 @@ async function main() {
     config.TOKEN_ENCRYPTION_KEY,
     config.TOKEN_ENCRYPTION_OLD_KEYS ?? [],
   );
-  const db = createDatabase(config.DATABASE_URL);
+  const database = await openDatabase(config);
+  const { db } = database;
   try {
     const result = await rotateTokens(db, cipher);
     console.log(
@@ -30,7 +34,7 @@ async function main() {
       process.exitCode = 1;
     }
   } finally {
-    await db.destroy();
+    await database.close();
   }
 }
 

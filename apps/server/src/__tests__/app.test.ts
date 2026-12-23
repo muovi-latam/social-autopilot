@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BudgetStatus, DraftRun, PlanRun, PostSummary, Topic } from '@social-autopilot/core';
 import {
@@ -6,7 +9,7 @@ import {
   postListResponseSchema,
 } from '@social-autopilot/core';
 import type { AppDeps } from '../app.js';
-import { buildApp } from '../app.js';
+import { buildApp, stripApiPrefix } from '../app.js';
 import { StoreError } from '../store/errors.js';
 
 const post: PostSummary = {
@@ -312,5 +315,64 @@ describe('drafts API', () => {
     expect(response.statusCode).toBe(200);
     expect(body).toEqual({ instruction: 'Shorter', requestedBy: 'ana' });
     expect((await app.inject({ method: 'GET', url: `/posts/${post.id}` })).statusCode).toBe(404);
+  });
+});
+
+describe('the web app, served with the API under /api (the local app)', () => {
+  const webDir = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sa-web-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><div id="root"></div>');
+    writeFileSync(join(dir, 'assets', 'index-abc123.js'), 'console.log(1)');
+    writeFileSync(join(dir, 'secret.txt'), 'not served');
+    return dir;
+  };
+
+  it('serves index.html at / and the assets, and the API under /api only through the prefix', async () => {
+    const dir = webDir();
+    try {
+      const app = buildApp(deps(), { web: { dir } });
+      const index = await app.inject({ method: 'GET', url: '/' });
+      expect(index.statusCode).toBe(200);
+      expect(index.headers['content-type']).toMatch(/^text\/html/);
+      expect(index.headers['cache-control']).toBe('no-cache');
+      expect(index.body).toContain('id="root"');
+
+      const asset = await app.inject({ method: 'GET', url: '/assets/index-abc123.js' });
+      expect(asset.statusCode).toBe(200);
+      expect(asset.headers['content-type']).toMatch(/^text\/javascript/);
+      expect(asset.headers['cache-control']).toContain('immutable');
+
+      const health = await app.inject({ method: 'GET', url: '/api/health' });
+      expect(health.statusCode).toBe(200);
+      expect(health.json()).toEqual({ status: 'ok', database: 'up' });
+      const budget = await app.inject({
+        method: 'GET',
+        url: `/api/budget?brandId=${post.brandId}`,
+      });
+      expect(budget.statusCode).toBe(200);
+
+      for (const url of [
+        '/assets/missing.js',
+        '/assets/..%2Fsecret.txt',
+        '/assets/../secret.txt',
+        '/secret.txt',
+        '/index.html/../secret.txt',
+      ]) {
+        const response = await app.inject({ method: 'GET', url });
+        expect(response.statusCode, url).toBe(404);
+        expect(response.body, url).not.toContain('not served');
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('strips only the /api prefix', () => {
+    expect(stripApiPrefix('/api/health')).toBe('/health');
+    expect(stripApiPrefix('/api')).toBe('/');
+    expect(stripApiPrefix('/api?x=1')).toBe('/?x=1');
+    expect(stripApiPrefix('/apis/x')).toBe('/apis/x');
+    expect(stripApiPrefix('/assets/a.js')).toBe('/assets/a.js');
   });
 });

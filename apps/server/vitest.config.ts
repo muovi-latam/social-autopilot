@@ -5,12 +5,12 @@ import { defineConfig } from 'vitest/config';
 // dependencies such as pg load the ESM build of their own dependencies, which breaks them.
 const conditions = ['source', 'node', 'default'];
 
-if (!process.env.TEST_DATABASE_URL) {
-  console.warn(
-    '\n⚠ TEST_DATABASE_URL is not set: the database tests are SKIPPED.\n' +
-      '  Point it at a throwaway Postgres 16, e.g. postgres://postgres:pg@localhost:5433/postgres\n',
-  );
-}
+const backend =
+  process.env.TEST_DB_BACKEND || (process.env.TEST_DATABASE_URL ? 'postgres' : 'pglite');
+console.info(
+  `\nDatabase tests: ${backend === 'postgres' ? 'Postgres (TEST_DATABASE_URL)' : 'embedded Postgres (PGlite, in memory)'}.` +
+    ' TEST_DB_BACKEND=postgres|pglite picks one.\n',
+);
 
 export default defineConfig({
   resolve: { conditions },

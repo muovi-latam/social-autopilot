@@ -260,6 +260,7 @@ async function setup(options: { policy?: BudgetPolicy } = {}) {
       media?: Pick<MediaLibrary, 'read' | 'addGenerated'>;
       voiceId?: string | null;
       runFfmpeg?: (args: readonly string[]) => Promise<void>;
+      leaseMs?: number;
     } = {},
   ) =>
     createRenderer({
@@ -271,6 +272,7 @@ async function setup(options: { policy?: BudgetPolicy } = {}) {
       store,
       voiceId: extra.voiceId ?? null,
       ...(extra.runFfmpeg ? { runFfmpeg: extra.runFfmpeg } : {}),
+      ...(extra.leaseMs ? { leaseMs: extra.leaseMs } : {}),
     });
 
   const post = (content: PostContent, platform: 'instagram' | 'facebook' = 'instagram') =>
@@ -606,6 +608,83 @@ describeWithDb('render worker', () => {
     // Nothing is polled again.
     expect(await r.sweep()).toEqual({ polled: 0, rendered: 0 });
     expect(third.stats.polls).toBe(1);
+  });
+
+  it('never polls a video job from two workers at once, and takes it again when a worker dies mid-poll', async () => {
+    const { db, budget, renderer, post, latestRender } = await setup();
+    const clip = mp4();
+    const created = await post({
+      text: 'Is your boiler louder than last winter? Three checks.',
+      media: [],
+      overlay: { hook: 'Noisy boiler?' },
+      script: [{ say: 'Is your boiler louder than last winter?', onScreen: 'Noisy boiler?' }],
+      mediaPlan: {
+        templateId: 'short-video',
+        slots: [
+          {
+            slot: 'beat-1',
+            source: 'generate',
+            query: null,
+            prompt: 'Steam rising from a boiler pipe',
+            alt: 'A boiler pipe',
+          },
+        ],
+      },
+    });
+    const first = stubVideo(budget, clip);
+    expect(await renderer({ video: first.model }, { runFfmpeg: fakeFfmpeg }).sweep()).toEqual({
+      polled: 0,
+      rendered: 1,
+    });
+
+    // Worker A polls the job; the provider takes its time to answer. No transaction is open
+    // meanwhile, so the database serves everyone else.
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    let polling!: () => void;
+    const pollStarted = new Promise<void>((resolve) => (polling = resolve));
+    const slow: VideoModel = {
+      ...first.model,
+      async poll() {
+        polling();
+        await answered;
+        return { status: 'pending' };
+      },
+    };
+    const a = renderer({ video: slow }, { runFfmpeg: fakeFfmpeg }).pollVideoJobs();
+    await pollStarted;
+    // Worker B, at the same time: the job is A's, there is nothing for B to poll.
+    const b = stubVideo(budget, clip);
+    expect(await renderer({ video: b.model }, { runFfmpeg: fakeFfmpeg }).pollVideoJobs()).toBe(0);
+    expect(b.stats.polls).toBe(0);
+    answer();
+    expect(await a).toBe(1);
+    expect((await latestRender(created.id)).status).toBe('rendering');
+
+    // A worker that dies in the middle of a poll (its provider call never returns) keeps the
+    // job only until its lease runs out; then another worker takes it and finishes it.
+    let dyingStarted!: () => void;
+    const dyingPolled = new Promise<void>((resolve) => (dyingStarted = resolve));
+    const dying: VideoModel = {
+      ...first.model,
+      poll: () => {
+        dyingStarted();
+        return new Promise<never>(() => undefined);
+      },
+    };
+    void renderer({ video: dying }, { runFfmpeg: fakeFfmpeg, leaseMs: 1000 }).pollVideoJobs();
+    await dyingPolled;
+    const c = stubVideo(budget, clip);
+    const cRenderer = renderer({ video: c.model }, { runFfmpeg: fakeFfmpeg });
+    expect(await cRenderer.pollVideoJobs()).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(await cRenderer.sweep()).toEqual({ polled: 1, rendered: 1 });
+    expect(c.stats).toMatchObject({ polls: 1, settles: 1 });
+    expect(await costRows(db)).toHaveLength(1);
+    const set = await latestRender(created.id);
+    expect(set).toMatchObject({ status: 'done', slots: [{ status: 'generated', kind: 'video' }] });
+    const [job] = await db.selectFrom('render_video_jobs').selectAll().execute();
+    expect(must(job)).toMatchObject({ status: 'done', media_id: must(set.slots[0]).mediaId });
   });
 
   it('renders again for a new version and on request; queued renders of older versions close', async () => {

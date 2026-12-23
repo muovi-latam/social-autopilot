@@ -648,6 +648,7 @@ export function createRenderer(deps: RendererDeps): Renderer {
     return withPendingVideoJob(
       db,
       brandId,
+      leaseMs,
       async (pending): Promise<VideoJobOutcome> => {
         const job = pending.job as VideoJob;
         const set = await db
@@ -704,8 +705,8 @@ export function createRenderer(deps: RendererDeps): Renderer {
         }
         let item;
         try {
-          // Errors other than an unusable file propagate: the transaction rolls back, the job
-          // stays pending, and the next sweep polls it again (its cost is settled only once).
+          // Errors other than an unusable file propagate: nothing is written, the job stays
+          // pending, and the next sweep polls it again (its cost is settled only once).
           item = await saveGenerated(video.data, {
             provider: result.video.label.provider,
             model: result.video.label.model,

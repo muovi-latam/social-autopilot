@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "social-autopilot": "bin/social-autopilot.js"
+  },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../../.env --conditions=source src/index.ts",
     "dev:worker": "tsx watch --env-file-if-exists=../../.env --conditions=source src/worker.ts",
@@ -16,6 +19,7 @@
     "tokens:rotate": "tsx --env-file-if-exists=../../.env --conditions=source src/tokens/rotate.ts"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@fastify/multipart": "^10.1.10",
     "@social-autopilot/core": "*",
     "@social-autopilot/llm": "*",

@@ -1,0 +1,132 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { PgBoss } from 'pg-boss';
+import type { Config } from './config.js';
+import { REPO_ROOT, loadConfig } from './config.js';
+import { localMediaDir, resolveDataDir } from './db/dataDir.js';
+import { openDatabase } from './db/database.js';
+import { migrateToLatest } from './db/migrator.js';
+import { createRuntime } from './runtime.js';
+import { createApiServer } from './server.js';
+import { registerJobs } from './workerJobs.js';
+
+/**
+ * The local app (`social-autopilot start`): one process that opens the database (the embedded
+ * Postgres in the data folder, or DATABASE_URL), applies the migrations, and runs the API, the
+ * worker and the web app on 127.0.0.1. Docker keeps the API and the worker as separate services
+ * on a Postgres server.
+ */
+
+/** The address the local app listens on: this computer only (the API has no auth yet). */
+export const LOCAL_HOST = '127.0.0.1';
+
+/** The built web app the local app serves. */
+export const WEB_DIST = join(REPO_ROOT, 'apps', 'web', 'dist');
+
+export interface LocalApp {
+  url: string;
+  config: Config;
+  /** What the database is, for the log. */
+  database: string;
+  /** Milliseconds from the call to listening, and of the database's open and migration. */
+  timings: { openMs: number; migrateMs: number; totalMs: number };
+  stop(): Promise<void>;
+}
+
+export interface LocalAppOptions {
+  env?: NodeJS.ProcessEnv;
+  /** The built web app; WEB_DIST by default. */
+  webDir?: string;
+  log?: (message: string) => void;
+  warn?: (message: string) => void;
+  /** The HTTP request log (on by default). */
+  httpLog?: boolean;
+}
+
+/**
+ * The local app's settings from the environment: the media library defaults to the data folder,
+ * the reminder links to this address, and HOST is always 127.0.0.1.
+ */
+export function localConfig(env: NodeJS.ProcessEnv): { config: Config; notes: string[] } {
+  const notes: string[] = [];
+  const dataDir = resolveDataDir(env.DATA_DIR || undefined);
+  const host = env.HOST?.trim();
+  if (host && host !== LOCAL_HOST && host !== 'localhost') {
+    notes.push(`HOST=${host} is ignored: the local app listens on ${LOCAL_HOST} only`);
+  }
+  const loaded = loadConfig({
+    ...env,
+    DATA_DIR: dataDir,
+    HOST: LOCAL_HOST,
+    MEDIA_DIR: env.MEDIA_DIR || localMediaDir(dataDir),
+  });
+  const config: Config = env.APP_URL
+    ? loaded
+    : { ...loaded, APP_URL: `http://${LOCAL_HOST}:${loaded.PORT}` };
+  return { config, notes };
+}
+
+export async function startLocalApp(options: LocalAppOptions = {}): Promise<LocalApp> {
+  const started = performance.now();
+  const log = options.log ?? ((m: string) => console.log(m));
+  const warn = options.warn ?? ((m: string) => console.warn(`warning: ${m}`));
+  const webDir = options.webDir ?? WEB_DIST;
+  if (!existsSync(join(webDir, 'index.html'))) {
+    throw new Error(`the web app is not built (${webDir}): run \`npm run build\` first`);
+  }
+  const env = options.env ?? process.env;
+  const { config, notes } = localConfig(env);
+  for (const note of notes) warn(note);
+
+  const opening = performance.now();
+  const database = await openDatabase(config);
+  const openMs = performance.now() - opening;
+  const stops: Array<() => Promise<void>> = [() => database.close()];
+  const stop = async () => {
+    // The HTTP server first, then the worker (its running jobs finish), then the database.
+    for (const step of stops.splice(0).reverse()) {
+      await step().catch((error: unknown) => warn(`while stopping: ${String(error)}`));
+    }
+  };
+
+  try {
+    log(`database: ${database.description}`);
+    const migrating = performance.now();
+    const { error, results } = await migrateToLatest(database.db);
+    const migrateMs = performance.now() - migrating;
+    for (const result of results ?? []) {
+      if (result.status === 'Success') log(`migration applied: ${result.migrationName}`);
+    }
+    if (error) throw new Error(`migration failed: ${String(error)}`, { cause: error });
+
+    const runtime = await createRuntime(config, database.db, { env, log, warn });
+
+    const boss = new PgBoss(database.boss);
+    boss.on('error', (e) => console.error('pg-boss error:', e));
+    await boss.start();
+    stops.push(() => boss.stop({ graceful: true }));
+    await registerJobs(boss, runtime, log);
+
+    const app = createApiServer(config, database.db, runtime, {
+      web: { dir: webDir },
+      logger: options.httpLog ?? true,
+    });
+    stops.push(() => app.close());
+    await app.listen({ port: config.PORT, host: LOCAL_HOST });
+    const url = `http://${LOCAL_HOST}:${config.PORT}`;
+    return {
+      url,
+      config,
+      database: database.description,
+      timings: {
+        openMs: Math.round(openMs),
+        migrateMs: Math.round(migrateMs),
+        totalMs: Math.round(performance.now() - started),
+      },
+      stop,
+    };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}

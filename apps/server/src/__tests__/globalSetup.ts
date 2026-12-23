@@ -9,7 +9,8 @@ import { createDatabase } from '../db/database.js';
  */
 async function dropTestSchemas(): Promise<void> {
   const url = process.env.TEST_DATABASE_URL;
-  if (!url) return;
+  // Only the Postgres backend uses schemas; the embedded one is a new database per file.
+  if (!url || process.env.TEST_DB_BACKEND === 'pglite') return;
   const db = createDatabase(url, { max: 1 });
   try {
     const { rows } = await sql<{ name: string }>`
