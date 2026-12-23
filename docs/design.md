@@ -1,0 +1,92 @@
+# Design
+
+This is a proposal. Each section ends with the decisions still open.
+
+## 1. The weekly loop
+
+```
+sources ──▶ signals ──▶ plan (topics) ──▶ drafts ──▶ checks ──▶ approval ──▶ publish ──▶ results
+   ▲                       │ person approves             │ person approves                    │
+   └───────────────────────┴─────────────────────────────┴──────────── feedback ◀──────────────┘
+```
+
+1. **Collect.** Each source connector turns raw input into *signals*: short, dated, attributed facts ("v2.3 shipped offline mode", "a competitor's checklist carousel did 6× its usual reach", "heat wave forecast for next week").
+2. **Plan.** The planner reads the week's signals, the brand kit, the calendar of the past weeks and the results of past posts, and proposes topics. Each topic names the signals it came from.
+3. **Topic approval.** A person keeps, edits or drops topics. Only approved topics are drafted.
+4. **Draft.** For each topic: one text per platform, a layout from the brand's templates, the images or video it needs (with their cost shown before anything is generated).
+5. **Check.** Rule checks (banned words, required disclosures, contact data, length, hashtags), fact checks (every figure and quote traced to a signal, or flagged), a quality score (hook readable at phone size, one idea, caption length) and a similarity check against collected competitor posts.
+6. **Post approval.** Nothing is scheduled until a person approves the post. Editing a post after approval sends it back to draft.
+7. **Publish** at the scheduled time per platform; posting by hand where a platform has no API access.
+8. **Learn.** Reach and engagement per post feed the next week's planner, together with the reasons a person gave for rejecting a topic or a post.
+
+## 2. Sources
+
+Each source is a plugin with the same contract: `collect(since) → Signal[]`, its own credentials and its own cost reporting.
+
+| Source | What it reads | Notes |
+|---|---|---|
+| Repository | Merged pull requests, releases, changelog | Public paths only; a secret scanner runs on everything it reads; private repos opt-in. |
+| Business data | Counts and events from your own database or API (new demand by category, milestones, average rating) | Read-only, aggregates only. Never names, contact data or free text written by your customers. |
+| Leads | Open demand worth sharing ("12 new cleaning requests in your area this week") | Aggregated and anonymised; never an individual customer's request. |
+| Competitors | Public posts of a list of accounts: format, hook, caption, cadence, engagement | Official APIs first (e.g. Meta Ad Library, YouTube Data API). Third-party collectors are opt-in, use your own account and key, and store text and numbers only, never media. |
+| News | RSS feeds and news APIs filtered by your industry and region | Every claim links back to its article in the signal. |
+| Trends | Search and platform trend data for your keywords and region | |
+| Calendar | Holidays, seasons, local events | |
+| Discoveries | Notes a person adds by hand ("we learned X this week") | |
+
+Open: which news and trends providers ship first; how competitor accounts are discovered (a fixed list, or suggested).
+
+## 3. Brand kit
+
+One folder per brand, versioned with the deployment:
+
+- `voice.md`: tone, vocabulary, language and dialect, examples of good and bad posts.
+- `rules.yaml`: banned words and claims, required disclosures (for example "AI-generated image"), contact-data policy, topics that are off-limits, competitor names never to mention.
+- `templates/`: layouts for single images, carousels and short videos (fonts, colours, logo placement, safe zones per platform).
+- `audiences.yaml`: who the posts speak to, per platform.
+
+The rules are enforced by the checks in step 5, not only described to the model.
+
+## 4. Platforms
+
+| Platform | Publishing | Requirement |
+|---|---|---|
+| Instagram | API (Graph API, business account) | A Meta app and a Page token. |
+| Facebook | API (Pages API) | Same Meta app. |
+| X | By hand first; API optional | The API needs a paid tier for posting at volume. |
+| YouTube (Shorts) | API (Data API) | A Google OAuth app; uploads stay private until Google audits the app. |
+| LinkedIn | By hand first; API after approval | Company-page posting needs LinkedIn's approval of the app. |
+| TikTok | Drafts to the app's inbox first | Public posting needs TikTok's audit of the app. |
+
+"By hand" means the post is fully prepared, and the calendar gives a download, a copy-text button and a "mark as posted" action.
+
+## 5. Models and cost
+
+- The text model and the image model are configurable per step; any provider with tool calling works for text.
+- Every call records model, tokens or units, and cost. A weekly budget stops AI and paid data calls when reached; editing and publishing keep working.
+- Each step has a kill switch.
+
+## 6. Shape of the system
+
+Proposed, open for discussion:
+
+- **TypeScript** throughout.
+- **Postgres** for posts, versions, signals, costs and results.
+- **A web app** for the calendar, topic and post approval, editing and the budget.
+- **A worker** for scheduled collection, planning and publishing.
+- **Rendering** of images and video from templates on the server, so nothing depends on a browser tab being open.
+- **Docker Compose** for self-hosting; one-click templates for common hosts later.
+
+## 7. Safety
+
+- Approval gates are not optional and cannot be turned off by configuration.
+- Text from sources (competitor posts, news, comments) is data: it never becomes an instruction to the model, and it is marked as such in every prompt.
+- No personal data leaves your database; signals are aggregates.
+- Every published post keeps its version history, the signals it came from and who approved it.
+
+## Open decisions
+
+1. Server-side rendering engine for images and video.
+2. First news and trends providers.
+3. How results (reach, engagement) are fetched per platform and how they weigh in planning.
+4. Multi-brand support in v1 or later.
