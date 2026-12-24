@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { covered, detail, entry } from './calendarFixtures';
 import { FeedPreview } from './FeedPreview';
-import { PlatformIcon, PostCover, PostThumb, entryLabel } from './PostThumb';
+import { PlatformIcon, PostCover, PostThumb, entryLabel, statusText } from './PostThumb';
 import { PostViewer } from './PostViewer';
 
 describe('PostThumb', () => {
@@ -173,5 +173,29 @@ describe('PostViewer', () => {
     expect(html).not.toContain('Instagram words');
     expect(html).toMatch(/aria-pressed="true"[^>]*>.*LinkedIn/);
     expect(html).toContain('aria-label="Platform"');
+  });
+});
+
+describe('a post scheduled on the platform (issue #46)', () => {
+  const elsewhere = (scheduledFor: string) => ({
+    ...entry({ status: 'scheduled', platform: 'linkedin', scheduledAt: scheduledFor }),
+    scheduledElsewhere: {
+      versionId: '00000000-0000-4000-8000-0000000000aa',
+      scheduledFor,
+      by: 'Ana',
+      markedAt: '2026-12-01T08:00:00.000Z',
+    },
+  });
+
+  it('says it is scheduled there, then that it waits to be confirmed', () => {
+    const now = Date.parse('2026-12-01T09:00:00.000Z');
+    expect(statusText(elsewhere('2026-12-01T10:00:00.000Z'), now)).toBe('scheduled on LinkedIn');
+    expect(statusText(elsewhere('2026-12-01T08:30:00.000Z'), now)).toBe(
+      'scheduled on platform, to confirm',
+    );
+    expect(statusText(entry({ status: 'scheduled' }), now)).toBe('scheduled');
+    expect(entryLabel(elsewhere('2999-01-01T10:00:00.000Z'), '10:00')).toContain(
+      'scheduled on LinkedIn at 10:00',
+    );
   });
 });

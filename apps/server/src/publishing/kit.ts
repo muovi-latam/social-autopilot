@@ -6,16 +6,17 @@ import type {
   PostingKit,
   RenderSet,
 } from '@social-autopilot/core';
-import { zonedParts } from '@social-autopilot/core';
+import { MUSIC_LIBRARY_NOTE, zonedParts } from '@social-autopilot/core';
 import type { PlatformLimits } from '../drafts/platformLimits.js';
-import { PERMALINK_DOMAINS, composeLink } from './platformLinks.js';
+import { PERMALINK_DOMAINS, openLink } from './platformLinks.js';
 import { isSafeEntryName } from './zip.js';
 
 /**
  * The "post it" kit of a post's latest version: its rendered files with download names, every
  * piece of text to copy (each with its own button), short platform tips (numbers from
- * skills/_lib/platforms.json), and the platform's own compose page where it documents one.
- * Pure: no database, no file reads.
+ * skills/_lib/platforms.json, and the scheduling and music facts of issue #46 with the pages
+ * they come from), and "Open in <platform>": the platform's own page, with the text copied on
+ * the way. Pure: no database, no file reads.
  */
 
 type Version = PostDetail['versions'][number];
@@ -224,7 +225,7 @@ export function kitTips(
   }
   if (format === 'video' && content.music) {
     tips.push(
-      "Add the music in the app's own sound picker (the suggestion is below); keep it under the voice.",
+      "Add the music in the app's own sound picker (the suggestion is next to the Open button); keep it under the voice.",
     );
   }
   if (
@@ -237,6 +238,8 @@ export function kitTips(
     tips.push('Add the alt text below to each picture in the app.');
   }
   if (content.firstComment) tips.push('Add the first comment right after the post is up.');
+  tips.push(...schedulingTips(post));
+  if (format === 'video' && content.music && platform === 'tiktok') tips.push(TIKTOK_MUSIC_FACT);
   if (render?.aiBadge) {
     tips.push(
       "It has AI-generated media: keep the disclosure in the text and turn on the platform's AI label if it has one.",
@@ -244,6 +247,56 @@ export function kitTips(
   }
   return tips;
 }
+
+/**
+ * Scheduling in the platform's own tool, from its help pages, checked on 2026-12-23 (issue #46):
+ * - LinkedIn, https://www.linkedin.com/help/linkedin/answer/a1347212 and a1419179;
+ * - YouTube, https://support.google.com/youtube/answer/1270709 (the Visibility step).
+ * Business Suite, X and TikTok Studio refused automated reads of their help pages, so their
+ * tips name no limit.
+ */
+export const SCHEDULING_FACTS = {
+  linkedinPersonal:
+    'LinkedIn: a post on your own profile can be scheduled from 10 minutes to 3 months ahead.',
+  linkedinCompany:
+    'LinkedIn company page: admins can schedule a post from 1 hour to 3 months ahead; a post with several photos cannot be scheduled.',
+  youtube: 'YouTube Studio: to schedule it, pick Schedule in the Visibility step.',
+} as const;
+
+/** TikTok's own help: https://ads.tiktok.com/help/article/commercial-music-library */
+export const TIKTOK_MUSIC_FACT =
+  'TikTok business accounts see only the Commercial Music Library: pick the closest sound there.';
+
+const SCHEDULE_TOOL: Record<Platform, string> = {
+  instagram: 'Meta Business Suite',
+  facebook: 'Meta Business Suite',
+  x: 'X',
+  youtube: 'YouTube Studio',
+  linkedin: 'LinkedIn',
+  tiktok: 'TikTok Studio',
+};
+
+function schedulingTips(post: PostDetail): string[] {
+  const tips: string[] = [];
+  if (post.platform === 'linkedin') {
+    tips.push(SCHEDULING_FACTS.linkedinPersonal, SCHEDULING_FACTS.linkedinCompany);
+  } else if (post.platform === 'youtube') {
+    tips.push(SCHEDULING_FACTS.youtube);
+  } else {
+    // No number: the limits of these tools are not confirmed (see SCHEDULING_FACTS).
+    tips.push(
+      `If ${SCHEDULE_TOOL[post.platform]} offers to schedule it, check its own limits there.`,
+    );
+  }
+  tips.push(
+    `Scheduled it in ${SCHEDULE_TOOL[post.platform]}? Mark it as scheduled here with the time you set, then confirm it with its link once it is up.`,
+  );
+  return tips;
+}
+
+/** The music note shown next to "Open in …": TikTok's is confirmed, the others are hedged. */
+export const musicNoteFor = (platform: Platform): string =>
+  platform === 'tiktok' ? TIKTOK_MUSIC_FACT : MUSIC_LIBRARY_NOTE;
 
 const defaultFormat = (limits: PlatformLimits | null, platform: Platform) =>
   limits?.platforms[platform]?.default_format ?? 'post';
@@ -275,7 +328,10 @@ export function buildPostingKit(input: {
   const files = kitFiles(post, version, timeZone);
   const copy = kitCopy(post, version);
   const notReady = readiness(post, version);
-  const firstText = copy[0]?.id === 'title' ? version.content.text : (copy[0]?.text ?? '');
+  // What "Open in …" copies: the first post of a thread, the caption or post, or a video's
+  // description (YouTube asks for the title first, which has its own copy button).
+  const first = copy.find((c) => c.id !== 'title') ?? copy[0] ?? null;
+  const elsewhere = post.scheduledElsewhere;
   return {
     postId: post.id,
     versionId: version.id,
@@ -290,8 +346,63 @@ export function buildPostingKit(input: {
     archiveName: files.length > 1 ? `${kitBaseName(post, version, timeZone)}.zip` : null,
     copy,
     tips: kitTips(post, version, limits, render),
-    compose: composeLink(post.platform, firstText),
+    open: {
+      ...openLink(post.platform, first?.text ?? ''),
+      copyId: first?.id ?? null,
+    },
+    canSchedule: notReady === null && !elsewhere,
+    scheduledElsewhere: elsewhere,
     permalinkDomains: [...PERMALINK_DOMAINS[post.platform]],
     music: post.format === 'video' ? (version.content.music ?? null) : null,
+    musicNote:
+      post.format === 'video' && version.content.music ? musicNoteFor(post.platform) : null,
   };
+}
+
+/**
+ * The text file of one post in the week's zip (issue #46): every piece of text to copy, under
+ * its label, X thread parts numbered, the alt texts, the music suggestion of a video and the
+ * tips. CRLF line ends, so Notepad shows it as well as any Mac or Linux editor.
+ */
+export function kitText(
+  kit: PostingKit,
+  input: { timeZone: string; topicTitle: string | null; platformName: string },
+): string {
+  const lines: string[] = [];
+  const when = kit.scheduledAt
+    ? (() => {
+        const p = zonedParts(kit.scheduledAt, input.timeZone);
+        return `${p.date} ${p.time} (${input.timeZone})`;
+      })()
+    : 'no time set';
+  lines.push(`${input.platformName} ${kit.format}, ${when}`);
+  if (input.topicTitle) lines.push(`Topic: ${input.topicTitle}`);
+  lines.push(`Version ${kit.versionNumber}`);
+  if (kit.scheduledElsewhere) {
+    const p = zonedParts(kit.scheduledElsewhere.scheduledFor, input.timeZone);
+    lines.push(`Scheduled on the platform for ${p.date} ${p.time} (${input.timeZone})`);
+  }
+  for (const item of kit.copy) {
+    lines.push('', `== ${item.label} ==`, item.text);
+  }
+  if (kit.music) {
+    lines.push(
+      '',
+      "== Music (pick it in the app's own sound picker) ==",
+      `Mood: ${kit.music.mood}`,
+      `Tempo: ${kit.music.tempo}`,
+      `Genre: ${kit.music.genre}`,
+      `Search for: ${kit.music.searchTerms.join('; ')}`,
+    );
+    if (kit.music.note) lines.push(kit.music.note);
+    if (kit.musicNote) lines.push(kit.musicNote);
+  }
+  if (kit.files.length > 0) {
+    lines.push('', '== Files ==', ...kit.files.map((f) => f.name));
+  }
+  if (kit.tips.length > 0) {
+    lines.push('', '== Tips ==', ...kit.tips.map((t) => `- ${t}`));
+  }
+  lines.push('', `Post it from: ${kit.open.url.split('?')[0]}`);
+  return `${lines.join('\r\n')}\r\n`;
 }

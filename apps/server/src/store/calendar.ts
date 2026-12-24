@@ -103,6 +103,7 @@ export async function listCalendar(db: Db, range: CalendarRange): Promise<Calend
           }
         : null,
       cover: calendarCoverOf(post),
+      scheduledElsewhere: post.scheduledElsewhere,
     });
   }
   return entries;

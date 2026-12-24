@@ -7,18 +7,22 @@ import type {
   NotPostedResponse,
   PostingHistoryResponse,
   PublicationResponse,
+  ScheduledElsewhereResponse,
   ToPostResponse,
 } from '@social-autopilot/core';
-import { toPostQuerySchema } from '@social-autopilot/core';
+import { isWeekStart, toPostQuerySchema, weekArchiveQuerySchema } from '@social-autopilot/core';
 import type { PlatformLimits } from '../drafts/platformLimits.js';
 import { StoreError } from '../store/errors.js';
 import { buildPostingKit } from './kit.js';
 import type { ManualPosting } from './manual.js';
+import { weekArchiveEntries, weekArchiveName, weekRange } from './weekArchive.js';
 import { buildZip } from './zip.js';
+import { zipStream } from './zipStream.js';
 
 /**
  * Posting by hand (issue #13): the "To post" queue, the kit of a post (with its files to
- * download, one by one or as a zip), and mark as posted, undo, not posted.
+ * download, one by one or as a zip), and mark as posted, undo, not posted. Issue #46 adds the
+ * week's zip and mark as scheduled (in the platform's own tool) and its undo.
  *
  * TODO(auth): `postedBy` / `by` are taken from the body as given, like every name in this API.
  */
@@ -131,6 +135,54 @@ export function registerPostingRoutes(app: FastifyInstance, deps: PostingRoutesD
       .send(buildZip(entries));
   });
 
+  /**
+   * Everything to post by hand in the brand's week, in one zip streamed as it is written:
+   * per day, post and platform, the rendered files and a text file (weekArchive.ts).
+   */
+  app.get('/to-post/week-archive', async (request, reply) => {
+    const { weekStart } = weekArchiveQuerySchema.parse(request.query ?? {});
+    if (!isWeekStart(weekStart)) throw new StoreError('invalid', `${weekStart} is not a Monday`);
+    const items = await deps.posting.inRange(deps.brandId, weekRange(weekStart, deps.timeZone));
+    const posts = [];
+    for (const item of items) {
+      const post = await deps.getPost(item.postId);
+      if (post && post.brandId === deps.brandId) posts.push({ item, post });
+    }
+    if (posts.length === 0) {
+      throw new StoreError('not_found', `nothing to post by hand in the week of ${weekStart}`);
+    }
+    const missing = new Set<string>();
+    const archive = weekArchiveEntries({
+      weekStart,
+      timeZone: deps.timeZone,
+      posts,
+      limits: deps.limits(),
+      async openFile(fileId) {
+        const opened = await deps.openFile(fileId);
+        if (!opened) throw new Error(`file ${fileId} not found`);
+        return opened.body;
+      },
+    });
+    // Every file must open before the first byte goes out: a missing one is a 404, not a cut zip.
+    for (const file of archive.kits.flatMap((k) => k.files)) {
+      const opened = await deps.openFile(file.fileId);
+      if (!opened) missing.add(file.fileId);
+      else opened.body.destroy();
+    }
+    if (missing.size > 0) {
+      throw new StoreError(
+        'not_found',
+        `${missing.size} rendered file(s) of that week are missing`,
+      );
+    }
+    return reply
+      .header('content-type', 'application/zip')
+      .header('x-content-type-options', 'nosniff')
+      .header('content-disposition', `attachment; filename="${weekArchiveName(weekStart)}"`)
+      .header('cache-control', 'private, no-store')
+      .send(zipStream(archive.entries));
+  });
+
   /** What people did (posted, undone, not posted), newest first, and until when to undo. */
   app.get('/posts/:id/posting-history', async (request): Promise<PostingHistoryResponse> => {
     const { id } = idParamsSchema.parse(request.params);
@@ -150,6 +202,25 @@ export function registerPostingRoutes(app: FastifyInstance, deps: PostingRoutesD
     const { id } = idParamsSchema.parse(request.params);
     await requirePost(id);
     return respond(id, await deps.posting.undo(id, request.body));
+  });
+
+  /**
+   * Mark as scheduled in the platform's own tool, at the date and time set there (brand time
+   * zone). 409 for a version that is not the approved latest one; 400 for a past time.
+   */
+  app.post('/posts/:id/scheduled', async (request): Promise<ScheduledElsewhereResponse> => {
+    const { id } = idParamsSchema.parse(request.params);
+    await requirePost(id);
+    const event = await deps.posting.markScheduled(id, request.body, deps.timeZone);
+    return { event, post: await requirePost(id) };
+  });
+
+  /** Undo "scheduled" within the window, with a reason; the post goes back to its earlier time. */
+  app.post('/posts/:id/scheduled/undo', async (request): Promise<ScheduledElsewhereResponse> => {
+    const { id } = idParamsSchema.parse(request.params);
+    await requirePost(id);
+    const event = await deps.posting.undoScheduled(id, request.body);
+    return { event, post: await requirePost(id) };
   });
 
   /** Not posted, with a reason; the post goes back to draft, off the schedule. */

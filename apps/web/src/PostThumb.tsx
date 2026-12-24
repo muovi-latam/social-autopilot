@@ -107,10 +107,22 @@ export function PostCover({
   );
 }
 
+/**
+ * A post's status in words: a post scheduled in the platform's own tool (issue #46) says so, and
+ * once its time came, that it waits to be confirmed.
+ */
+export function statusText(entry: CalendarEntry, now = Date.now()): string {
+  const elsewhere = entry.scheduledElsewhere;
+  if (!elsewhere || entry.post.status !== 'scheduled') return entry.post.status;
+  return Date.parse(elsewhere.scheduledFor) <= now
+    ? 'scheduled on platform, to confirm'
+    : `scheduled on ${platformName(entry.post.platform)}`;
+}
+
 /** The accessible name of a post on the calendar: platform, format, status, time and title. */
 export function entryLabel(entry: CalendarEntry, time: string | null): string {
   return (
-    `${platformName(entry.post.platform)} ${entry.post.format}, ${entry.post.status}` +
+    `${platformName(entry.post.platform)} ${entry.post.format}, ${statusText(entry)}` +
     (time ? ` at ${time}` : ', no time yet') +
     `: ${entry.topicTitle ?? entry.excerpt}` +
     (entry.blockingCount > 0 ? `, ${entry.blockingCount} blocking check(s)` : '') +
@@ -158,7 +170,7 @@ export function PostThumb({
         aria-hidden="true"
         className={`block truncate border-t px-0.5 text-[9px] leading-4 ${statusClass}`}
       >
-        {entry.post.status}
+        {statusText(entry)}
       </span>
     </span>
   );

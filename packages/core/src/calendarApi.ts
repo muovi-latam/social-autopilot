@@ -5,6 +5,7 @@ import {
   approvalSchema,
   postContentSchema,
   postDetailSchema,
+  scheduledElsewhereSchema,
   scriptBeatSchema,
 } from './records.js';
 import type { PostDetail } from './records.js';
@@ -130,6 +131,8 @@ export const calendarEntrySchema = z.object({
     .default(null),
   /** The post's thumbnail: its latest render's first slide, image or video, and its status. */
   cover: calendarCoverSchema.default(NO_COVER),
+  /** Scheduled in the platform's own tool (issue #46): shown as scheduled there. */
+  scheduledElsewhere: scheduledElsewhereSchema.nullable().default(null),
 });
 export type CalendarEntry = z.infer<typeof calendarEntrySchema>;
 

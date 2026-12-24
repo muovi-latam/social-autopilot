@@ -302,19 +302,23 @@ export function PostPanel({
         />
       </section>
 
-      <ScheduleForm
-        key={post.scheduledAt ?? 'none'}
-        timeZone={timeZone}
-        scheduledAt={post.scheduledAt}
-        plannedFor={plannedFor}
-        disabled={busy !== null || !schedulable}
-        onSchedule={(at) => act('schedule', () => schedulePost(post.id, at))}
-        onUnschedule={
-          post.status === 'scheduled'
-            ? () => act('schedule', () => unschedulePost(post.id))
-            : undefined
-        }
-      />
+      {heldOnPlatform(post) ? (
+        <p className="text-sm text-emerald-900">{heldText(post.platform)}</p>
+      ) : (
+        <ScheduleForm
+          key={post.scheduledAt ?? 'none'}
+          timeZone={timeZone}
+          scheduledAt={post.scheduledAt}
+          plannedFor={plannedFor}
+          disabled={busy !== null || !schedulable}
+          onSchedule={(at) => act('schedule', () => schedulePost(post.id, at))}
+          onUnschedule={
+            post.status === 'scheduled'
+              ? () => act('schedule', () => unschedulePost(post.id))
+              : undefined
+          }
+        />
+      )}
 
       <section aria-label="Edit by hand">
         {editing ? (
@@ -332,20 +336,13 @@ export function PostPanel({
             }
           />
         ) : (
-          <button
-            type="button"
-            className={button}
-            disabled={busy !== null || post.status === 'published'}
-            onClick={() => setEditing(true)}
-          >
-            Edit by hand
-          </button>
+          <EditByHandButton post={post} busy={busy !== null} onEdit={() => setEditing(true)} />
         )}
       </section>
 
       <InstructionForm
         busy={busy === 'propose'}
-        disabled={busy !== null || post.status === 'published'}
+        disabled={busy !== null || post.status === 'published' || heldOnPlatform(post)}
         onPropose={(instruction) =>
           act('propose', async (by) => {
             const result = await requestProposal(post.id, { instruction, by });
@@ -521,6 +518,48 @@ function ScheduleForm({
         <p className="w-full text-xs text-slate-500">Approve the latest version to schedule it.</p>
       )}
     </form>
+  );
+}
+
+/**
+ * A post scheduled in the platform's own tool (issue #46) is held there with its approved
+ * version: it is not moved or edited here (the database refuses it too, migration 0011).
+ */
+export const heldOnPlatform = (post: Pick<PostDetail, 'status' | 'scheduledElsewhere'>) =>
+  !!post.scheduledElsewhere && post.status === 'scheduled';
+
+export const heldText = (platform: string) =>
+  `Scheduled on ${platformName(platform)}: it stays at that time. Undo "scheduled" or mark it as not posted in the kit below to move or edit it.`;
+
+/** "Edit by hand", off for a published post and for one held on the platform, saying why. */
+export function EditByHandButton({
+  post,
+  busy,
+  onEdit,
+}: {
+  post: Pick<PostDetail, 'status' | 'scheduledElsewhere' | 'platform'>;
+  busy: boolean;
+  onEdit: () => void;
+}) {
+  const held = heldOnPlatform(post);
+  const whyId = useId();
+  return (
+    <>
+      <button
+        type="button"
+        className={button}
+        disabled={busy || post.status === 'published' || held}
+        aria-describedby={held ? whyId : undefined}
+        onClick={onEdit}
+      >
+        Edit by hand
+      </button>
+      {held && (
+        <p id={whyId} className="mt-1 text-xs text-slate-600">
+          {heldText(post.platform)}
+        </p>
+      )}
+    </>
   );
 }
 

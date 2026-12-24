@@ -44,6 +44,27 @@ export async function lockPost(trx: Transaction<Database>, postId: string) {
   return post;
 }
 
+/**
+ * Refuses moving or unscheduling a post scheduled in the platform's own tool (issue #46); the
+ * database refuses it too (migration 0011).
+ */
+async function refuseIfScheduledElsewhere(
+  trx: Transaction<Database>,
+  post: { id: string; platform: string },
+) {
+  const elsewhere = await trx
+    .selectFrom('external_schedules')
+    .select('post_id')
+    .where('post_id', '=', post.id)
+    .executeTakeFirst();
+  if (elsewhere) {
+    throw new StoreError(
+      'conflict',
+      `post ${post.id} is scheduled on ${post.platform}; undo that or mark it as not posted first`,
+    );
+  }
+}
+
 export async function latestVersion(db: Db, postId: string) {
   return db
     .selectFrom('post_versions')
@@ -110,13 +131,18 @@ export async function getPost(db: Db, postId: string): Promise<PostDetail | null
           .execute()
       : Promise.resolve([]),
   ]);
-  const [renderSets, costs, publications] = await Promise.all([
+  const [renderSets, costs, publications, elsewhere] = await Promise.all([
     listRenderSets(db, [postId]),
     renderCostByVersion(
       db,
       versions.map((v) => v.id),
     ),
     listPublications(db, [postId]),
+    db
+      .selectFrom('external_schedules')
+      .selectAll()
+      .where('post_id', '=', postId)
+      .executeTakeFirst(),
   ]);
   const renders = renderSets.get(postId) ?? [];
   const parsed = versions.map(toVersion);
@@ -138,6 +164,14 @@ export async function getPost(db: Db, postId: string): Promise<PostDetail | null
     signalIds: signals.map((row) => row.signal_id),
     renders,
     publications: publications.get(postId) ?? [],
+    scheduledElsewhere: elsewhere
+      ? {
+          versionId: elsewhere.post_version_id,
+          scheduledFor: elsewhere.scheduled_for.toISOString(),
+          by: elsewhere.scheduled_by,
+          markedAt: elsewhere.marked_at.toISOString(),
+        }
+      : null,
   };
 }
 
@@ -427,6 +461,7 @@ export async function schedulePost(db: Db, input: SchedulePostInput): Promise<Po
     if (post.status !== 'approved' && post.status !== 'scheduled') {
       throw new StoreError('not_approved', `post ${post.id} is ${post.status}; approve it first`);
     }
+    await refuseIfScheduledElsewhere(trx, post);
     const latest = await latestVersion(trx, post.id);
     const approved =
       latest &&
@@ -471,6 +506,7 @@ export async function unschedulePost(db: Db, postId: string): Promise<PostDetail
     if (post.status !== 'scheduled') {
       throw new StoreError('conflict', `post ${post.id} is ${post.status}, not scheduled`);
     }
+    await refuseIfScheduledElsewhere(trx, post);
     await trx
       .updateTable('posts')
       .set({ status: 'approved', scheduled_at: null, updated_at: new Date() })

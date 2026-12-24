@@ -84,8 +84,10 @@ function dayOf(entry: CalendarEntry, timeZone: string): string | null {
   return at ? zonedParts(at, timeZone).date : entry.plannedFor;
 }
 
+/** A post scheduled in the platform's own tool stays at that time (issue #46). */
 const movable = (entry: CalendarEntry) =>
-  entry.post.status === 'approved' || entry.post.status === 'scheduled';
+  (entry.post.status === 'approved' || entry.post.status === 'scheduled') &&
+  !entry.scheduledElsewhere;
 
 const ARROW_DAYS: Record<string, number> = {
   ArrowLeft: -1,

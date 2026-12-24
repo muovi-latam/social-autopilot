@@ -407,11 +407,26 @@ export interface ManualPostingEventsTable {
   publication_id: string | null;
   post_id: string;
   post_version_id: string;
-  kind: 'posted' | 'undone' | 'not_posted';
+  kind: 'posted' | 'undone' | 'not_posted' | 'scheduled' | 'unscheduled';
   actor: string;
   reason: string | null;
   permalink: string | null;
+  /** `scheduled` events: the time set in the platform's own tool (migration 0011). */
+  scheduled_for: Timestamp | null;
   at: Timestamp;
+  created_at: CreatedAt;
+}
+
+/** A post's current schedule in the platform's own tool (migration 0011). */
+export interface ExternalSchedulesTable {
+  post_id: string;
+  brand_id: string;
+  post_version_id: string;
+  platform: Platform;
+  scheduled_for: Timestamp;
+  scheduled_by: string;
+  marked_at: Timestamp;
+  previous_at: Timestamp | null;
   created_at: CreatedAt;
 }
 
@@ -466,4 +481,5 @@ export interface Database {
   manual_posting_events: ManualPostingEventsTable;
   manual_reminders: ManualRemindersTable;
   approval_links: ApprovalLinksTable;
+  external_schedules: ExternalSchedulesTable;
 }

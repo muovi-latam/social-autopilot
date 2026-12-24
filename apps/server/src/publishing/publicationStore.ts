@@ -34,6 +34,24 @@ export interface PostingState {
   latestApproved: boolean;
   /** version_blocking_reasons() of the latest version (migration 0007); empty when clear. */
   blockingReasons: string[];
+  /** Its schedule in the platform's own tool (migration 0011), if any. */
+  elsewhere: ElsewhereState | null;
+}
+
+export interface ElsewhereState {
+  versionId: string;
+  scheduledFor: Date;
+  by: string;
+  markedAt: Date;
+  /** The post's time before it was scheduled elsewhere; null when it had none. */
+  previousAt: Date | null;
+}
+
+export interface ScheduledInput {
+  versionId: string;
+  by: string;
+  scheduledFor: Date;
+  at: Date;
 }
 
 export interface PostedInput {
@@ -65,8 +83,21 @@ export interface PublicationTx {
    * (or approved) by the trigger. The database refuses it after the undo window.
    */
   recordUndo(publicationId: string, input: ReasonInput): Promise<Publication>;
-  /** A `not_posted` event; the post back to draft, off the schedule. No publication. */
+  /**
+   * A `not_posted` event; the post back to draft, off the schedule. No publication. A schedule
+   * elsewhere goes with it.
+   */
   recordNotPosted(input: ReasonInput & { versionId: string }): Promise<ManualPostingEvent>;
+  /**
+   * A `scheduled` event and the post's schedule elsewhere; the post becomes scheduled at that
+   * time. The database refuses it for anything but the approved, clear latest version.
+   */
+  recordScheduled(input: ScheduledInput): Promise<ManualPostingEvent>;
+  /**
+   * An `unscheduled` event; the schedule elsewhere goes and the post goes back to its earlier
+   * time (or approved with none). The database refuses it after the undo window.
+   */
+  recordUnscheduled(input: ReasonInput): Promise<ManualPostingEvent>;
 }
 
 /** A scheduled post whose latest version is approved and clear, for the queue. */
@@ -82,6 +113,7 @@ export interface ReadyCandidate {
   topicTitle: string | null;
   /** The latest version's text (the first post of a thread). */
   text: string;
+  elsewhere: ElsewhereState | null;
 }
 
 export interface PublicationStore {
@@ -91,6 +123,7 @@ export interface PublicationStore {
   history(postId: string): Promise<{
     events: ManualPostingEvent[];
     published: Publication | null;
+    elsewhere: ElsewhereState | null;
   }>;
   /**
    * The brand's `scheduled` posts posted by hand with a time in [from, to), whose latest

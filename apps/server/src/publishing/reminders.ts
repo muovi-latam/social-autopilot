@@ -126,7 +126,9 @@ export async function sendDueReminders(deps: ReminderSweepDeps): Promise<number>
   let sent = 0;
   for (const item of items) {
     const scheduledAt = new Date(item.scheduledAt);
-    if (item.state === 'upcoming') continue;
+    // Only posts a person still has to put up: one scheduled in the platform's own tool goes
+    // up by itself, and the To post page asks to confirm it.
+    if (item.state !== 'due' && item.state !== 'overdue') continue;
     if (at.getTime() - scheduledAt.getTime() > REMINDER_LOOKBACK_MS) continue;
     const claimed = await deps.reminders.claim(item.postId, scheduledAt, {
       now: at,

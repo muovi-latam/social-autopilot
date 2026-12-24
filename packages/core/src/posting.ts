@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { platformSchema, postFormatSchema, postStatusSchema } from './domain.js';
 import { musicSuggestionSchema } from './drafting.js';
 import { publicationSchema } from './publishing.js';
-import { postDetailSchema } from './records.js';
+import { postDetailSchema, scheduledElsewhereSchema } from './records.js';
 
 /**
  * Posting by hand (issue #13): the "ready to post" queue, the kit a person posts from (files,
@@ -33,7 +33,18 @@ export const MANUAL_OVERDUE_AFTER_MINUTES = 60;
  *   `queued`, the post back to `scheduled`);
  * - `not_posted`: with a reason; no publication; the post went back to `draft`.
  */
-export const manualPostingEventKindSchema = z.enum(['posted', 'undone', 'not_posted']);
+/**
+ * - `scheduled`: scheduled in the platform's own tool for `scheduledFor` (issue #46); no
+ *   publication; the post stays scheduled at that time until it is confirmed as posted;
+ * - `unscheduled`: that schedule undone within MANUAL_UNDO_WINDOW_MINUTES, with a reason.
+ */
+export const manualPostingEventKindSchema = z.enum([
+  'posted',
+  'undone',
+  'not_posted',
+  'scheduled',
+  'unscheduled',
+]);
 export type ManualPostingEventKind = z.infer<typeof manualPostingEventKindSchema>;
 
 export const manualPostingEventSchema = z.object({
@@ -45,6 +56,8 @@ export const manualPostingEventSchema = z.object({
   by: z.string(),
   reason: z.string().nullable(),
   permalink: z.string().nullable(),
+  /** `scheduled` events: the time set in the platform's own tool. */
+  scheduledFor: timestamp.nullable().default(null),
   at: timestamp,
 });
 export type ManualPostingEvent = z.infer<typeof manualPostingEventSchema>;
@@ -64,6 +77,36 @@ export const undoPostedBodySchema = z.object({ by: actor, reason }).strict();
 export type UndoPostedBody = z.input<typeof undoPostedBodySchema>;
 
 export const notPostedBodySchema = z.object({ by: actor, reason }).strict();
+
+const localDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD');
+const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM');
+
+/** How far ahead a schedule elsewhere may be (no platform documents more than 3 months). */
+export const SCHEDULED_ELSEWHERE_MAX_DAYS = 120;
+
+/**
+ * "Mark as scheduled" (issue #46): the post is scheduled in the platform's own tool, at the
+ * date and time the person set there, read in the brand's time zone.
+ */
+export const markScheduledBodySchema = z
+  .object({
+    /** The version scheduled: it must be the post's latest version, and approved. */
+    versionId: uuid,
+    scheduledBy: actor,
+    date: localDate,
+    time: localTime,
+  })
+  .strict();
+export type MarkScheduledBody = z.input<typeof markScheduledBodySchema>;
+
+export const undoScheduledBodySchema = z.object({ by: actor, reason }).strict();
+export type UndoScheduledBody = z.input<typeof undoScheduledBodySchema>;
+
+export const scheduledElsewhereResponseSchema = z.object({
+  event: manualPostingEventSchema,
+  post: postDetailSchema,
+});
+export type ScheduledElsewhereResponse = z.infer<typeof scheduledElsewhereResponseSchema>;
 export type NotPostedBody = z.input<typeof notPostedBodySchema>;
 
 export const publicationResponseSchema = z.object({
@@ -82,6 +125,8 @@ export const postingHistoryResponseSchema = z.object({
   events: z.array(manualPostingEventSchema),
   /** Until when the post's manual posting can be undone; null when it cannot. */
   undoUntil: timestamp.nullable(),
+  /** Until when its schedule elsewhere can be undone; null when it cannot. */
+  scheduleUndoUntil: timestamp.nullable().default(null),
 });
 export type PostingHistoryResponse = z.infer<typeof postingHistoryResponseSchema>;
 
@@ -91,8 +136,17 @@ export type PostingHistoryResponse = z.infer<typeof postingHistoryResponseSchema
  * - `upcoming`: its time has not come.
  * - `due`: its time came within the last hour: post it now (the reminder fires).
  * - `overdue`: its time passed more than an hour ago and nobody marked it.
+ * - `scheduled_elsewhere`: scheduled in the platform's own tool; its time has not come.
+ * - `to_confirm`: scheduled in the platform's own tool and its time came: check it is up and
+ *   mark it as posted with its link.
  */
-export const reminderStateSchema = z.enum(['upcoming', 'due', 'overdue']);
+export const reminderStateSchema = z.enum([
+  'upcoming',
+  'due',
+  'overdue',
+  'scheduled_elsewhere',
+  'to_confirm',
+]);
 export type ReminderState = z.infer<typeof reminderStateSchema>;
 
 export const toPostItemSchema = z.object({
@@ -106,6 +160,7 @@ export const toPostItemSchema = z.object({
   topicTitle: z.string().nullable(),
   excerpt: z.string(),
   state: reminderStateSchema,
+  scheduledElsewhere: scheduledElsewhereSchema.nullable().default(null),
 });
 export type ToPostItem = z.infer<typeof toPostItemSchema>;
 
@@ -113,6 +168,9 @@ export const toPostQuerySchema = z.object({
   /** How many days ahead to list; overdue posts of the last 14 days are always listed. */
   days: z.coerce.number().int().min(1).max(62).default(14),
 });
+
+/** "Download all for this week": the Monday of the week, in the brand's time zone. */
+export const weekArchiveQuerySchema = z.object({ weekStart: localDate });
 
 export const toPostResponseSchema = z.object({
   now: timestamp,
@@ -160,11 +218,27 @@ export const postingKitSchema = z.object({
   archiveName: z.string().nullable(),
   copy: z.array(kitCopySchema),
   tips: z.array(z.string()),
-  /** The platform's own page to post from, where its documentation names one. */
-  compose: z.object({ label: z.string(), url: z.string(), source: z.string() }).nullable(),
+  /**
+   * "Open in <platform>": the platform's own page (see PLATFORM_PAGES on the server, each
+   * address with the page that documents it), the text copied to the clipboard on the way
+   * (`copyId`, one of `copy`), and whether the address carries that text already (X only).
+   */
+  open: z.object({
+    label: z.string(),
+    url: z.string(),
+    source: z.string(),
+    copyId: z.string().nullable(),
+    prefilled: z.boolean(),
+    note: z.string().nullable(),
+  }),
+  /** Whether "Mark as scheduled" is offered (the same rules as marking as posted). */
+  canSchedule: z.boolean().default(false),
+  scheduledElsewhere: scheduledElsewhereSchema.nullable().default(null),
   /** The domains a permalink may be on. */
   permalinkDomains: z.array(z.string()),
   /** Videos: the music to pick in the platform's sound picker, when the draft suggests one. */
   music: musicSuggestionSchema.nullable().default(null),
+  /** Said with the music: which sounds a business account sees on this platform. */
+  musicNote: z.string().nullable().default(null),
 });
 export type PostingKit = z.infer<typeof postingKitSchema>;

@@ -209,6 +209,17 @@ export type Post = z.infer<typeof postSchema>;
  * A post with everything needed to audit it: versions, who approved what, its signals, and its
  * render sets (newest first).
  */
+/** A post's schedule in the platform's own tool (issue #46): posted by hand, at that time. */
+export const scheduledElsewhereSchema = z.object({
+  versionId: uuid,
+  /** When it goes up on the platform. */
+  scheduledFor: z.string().datetime({ offset: true }),
+  by: z.string(),
+  /** When it was marked. */
+  markedAt: z.string().datetime({ offset: true }),
+});
+export type ScheduledElsewhere = z.infer<typeof scheduledElsewhereSchema>;
+
 export const postDetailSchema = postSchema.extend({
   versions: z.array(
     postVersionSchema.extend({
@@ -225,6 +236,8 @@ export const postDetailSchema = postSchema.extend({
   renders: z.array(renderSetSchema).default([]),
   /** Every attempt to publish it, newest first (issue #12). */
   publications: z.array(publicationSchema).default([]),
+  /** Scheduled in the platform's own tool, when it is (issue #46). */
+  scheduledElsewhere: scheduledElsewhereSchema.nullable().default(null),
 });
 export type PostDetail = z.infer<typeof postDetailSchema>;
 

@@ -7,7 +7,7 @@ import {
   parseChapters,
   safeSegment,
 } from '../kit.js';
-import { PERMALINK_DOMAINS, checkPermalink, composeLink } from '../platformLinks.js';
+import { checkPermalink } from '../platformLinks.js';
 import { buildZip, crc32, isSafeEntryName, readStoredZip } from '../zip.js';
 import { postFixture } from './fixtures.js';
 
@@ -34,9 +34,10 @@ describe('the posting kit, per platform', () => {
       ['Post 2 of 3', thread[1], { n: 2, of: 3 }],
       ['Post 3 of 3', thread[2], { n: 3, of: 3 }],
     ]);
-    expect(kit.compose?.url).toBe(
+    expect(kit.open.url).toBe(
       `https://x.com/intent/tweet?text=${encodeURIComponent(thread[0] ?? '')}`,
     );
+    expect(kit.open).toEqual(expect.objectContaining({ prefilled: true, copyId: 'post-1' }));
     expect(kit.tips.join(' ')).toMatch(/reply to your own post/);
     expect(kit.tips.join(' ')).toMatch(/280 weighted characters/);
   });
@@ -76,7 +77,9 @@ describe('the posting kit, per platform', () => {
     expect(byId.chapters).toBe('00:00 Why pipes burst\n00:15 Where to wrap\n00:40 When to call us');
     expect(kit.tips.join(' ')).not.toMatch(/will not show these chapters/);
     expect(kit.tips.join(' ')).toMatch(/at most 180 seconds/);
-    expect(kit.compose).toEqual(expect.objectContaining({ url: 'https://studio.youtube.com/' }));
+    expect(kit.open).toEqual(
+      expect.objectContaining({ url: 'https://studio.youtube.com/', copyId: 'description' }),
+    );
     expect(kit.files.map((f) => f.name)).toEqual(['2026-01-13-youtube-video-11111111-v2.mp4']);
   });
 
@@ -101,7 +104,7 @@ describe('the posting kit, per platform', () => {
       expect(kit.copy.map((c) => c.id)).toEqual(['text', 'first-comment']);
       expect(kit.copy[1]?.text).toBe('Full guide: example.com/guide');
       expect(kit.tips.join(' ')).toMatch(/first comment/);
-      expect(kit.compose).toBeNull();
+      expect(kit.open).toEqual(expect.objectContaining({ prefilled: false, copyId: 'text' }));
     }
     const without = kitOf(postFixture({ platform: 'linkedin' }));
     expect(without.copy.map((c) => c.id)).toEqual(['text']);
@@ -132,7 +135,7 @@ describe('the posting kit, per platform', () => {
     expect(kit.copy.map((c) => c.label)).toEqual(['Caption', 'Alt text (cover)']);
     expect(kit.tips.join(' ')).toMatch(/at most 20/);
     expect(kit.tips.join(' ')).toMatch(/not clickable/);
-    expect(kit.compose).toBeNull();
+    expect(kit.open.url).toBe('https://business.facebook.com/');
   });
 
   it('is not ready for an unapproved version, and says why', () => {
@@ -227,19 +230,5 @@ describe('platform links', () => {
     ] as const) {
       expect(checkPermalink(platform, link).ok, `${platform} ${link}`).toBe(false);
     }
-  });
-
-  it('offers compose pages only on the platforms own documented addresses', () => {
-    for (const platform of Object.keys(PERMALINK_DOMAINS) as (keyof typeof PERMALINK_DOMAINS)[]) {
-      const link = composeLink(platform, 'hello');
-      if (!link) continue;
-      const host = new URL(link.url).hostname;
-      expect(['x.com', 'studio.youtube.com']).toContain(host);
-      expect(new URL(link.source).hostname).toMatch(/(^|\.)(x\.com|google\.com)$/);
-    }
-    expect(composeLink('instagram', 'x')).toBeNull();
-    expect(composeLink('facebook', 'x')).toBeNull();
-    expect(composeLink('linkedin', 'x')).toBeNull();
-    expect(composeLink('tiktok', 'x')).toBeNull();
   });
 });

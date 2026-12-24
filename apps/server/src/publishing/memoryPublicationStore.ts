@@ -13,11 +13,14 @@ import type {
  * Posts are seeded with `seed`; writes run one at a time, as under the post's lock, and roll
  * back on an error. It plays the database's part too: one publication per post, version and
  * platform; the post follows its publication (published, and back on an undo); the approval
- * trigger refuses publishing an unapproved latest version; an undo is refused after the window.
+ * trigger refuses publishing an unapproved latest version; an undo is refused after the window;
+ * a schedule elsewhere only for the approved, clear latest version of an approved or scheduled
+ * post posted by hand, undone only within the window (migration 0011).
  */
-export interface MemoryPost extends PostingState {
+export interface MemoryPost extends Omit<PostingState, 'elsewhere'> {
   topicTitle?: string | null;
   text?: string;
+  elsewhere?: PostingState['elsewhere'];
 }
 
 export interface MemoryPublicationStore extends PublicationStore {
@@ -39,8 +42,10 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
     chain = next.catch(() => undefined);
     return next;
   };
-  const addEvent = (event: Omit<ManualPostingEvent, 'id'>): ManualPostingEvent => {
-    const row = { id: randomUUID(), ...event };
+  const addEvent = (
+    event: Omit<ManualPostingEvent, 'id' | 'scheduledFor'> & { scheduledFor?: string | null },
+  ): ManualPostingEvent => {
+    const row = { id: randomUUID(), ...event, scheduledFor: event.scheduledFor ?? null };
     events.push(row);
     return { ...row };
   };
@@ -66,7 +71,7 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
           return await fn({
             async state() {
               const post = posts.get(postId);
-              return post ? structuredClone(post) : null;
+              return post ? { ...structuredClone(post), elsewhere: post.elsewhere ?? null } : null;
             },
             async currentPublished() {
               const row = rows.find((r) => r.postId === postId && r.status === 'published');
@@ -177,6 +182,71 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
               });
               post.status = 'draft';
               post.scheduledAt = null;
+              post.elsewhere = null;
+              return event;
+            },
+            async recordScheduled(input) {
+              const post = requirePost();
+              // The guards of migration 0011.
+              if (
+                !post.manual ||
+                (post.status !== 'approved' && post.status !== 'scheduled') ||
+                post.latestVersionId !== input.versionId ||
+                !post.latestApproved ||
+                post.blockingReasons.length > 0 ||
+                post.elsewhere ||
+                input.scheduledFor.getTime() <= input.at.getTime()
+              ) {
+                throw dbError(`post ${postId} cannot be scheduled elsewhere`, '23514');
+              }
+              const event = addEvent({
+                postId,
+                postVersionId: input.versionId,
+                publicationId: null,
+                kind: 'scheduled',
+                by: input.by,
+                reason: null,
+                permalink: null,
+                scheduledFor: input.scheduledFor.toISOString(),
+                at: input.at.toISOString(),
+              });
+              post.elsewhere = {
+                versionId: input.versionId,
+                scheduledFor: input.scheduledFor,
+                by: input.by,
+                markedAt: input.at,
+                previousAt: post.scheduledAt,
+              };
+              post.status = 'scheduled';
+              post.scheduledAt = input.scheduledFor;
+              return event;
+            },
+            async recordUnscheduled(input) {
+              const post = requirePost();
+              const schedule = post.elsewhere;
+              if (
+                !schedule ||
+                input.at.getTime() < schedule.markedAt.getTime() ||
+                input.at.getTime() >=
+                  schedule.markedAt.getTime() + MANUAL_UNDO_WINDOW_MINUTES * 60_000
+              ) {
+                throw dbError(`the schedule elsewhere of post ${postId} cannot be undone`, '23514');
+              }
+              const event = addEvent({
+                postId,
+                postVersionId: schedule.versionId,
+                publicationId: null,
+                kind: 'unscheduled',
+                by: input.by,
+                reason: input.reason,
+                permalink: null,
+                at: input.at.toISOString(),
+              });
+              post.elsewhere = null;
+              if (post.status === 'scheduled') {
+                post.status = schedule.previousAt ? 'scheduled' : 'approved';
+                post.scheduledAt = schedule.previousAt;
+              }
               return event;
             },
           });
@@ -198,6 +268,7 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
           .reverse()
           .map((e) => ({ ...e })),
         published: published ? { ...published } : null,
+        elsewhere: posts.get(postId)?.elsewhere ?? null,
       };
     },
     async readyToPost(brandId, range) {
@@ -227,6 +298,7 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
           versionNumber: p.latestVersionNumber,
           topicTitle: p.topicTitle ?? null,
           text: p.text ?? '',
+          elsewhere: p.elsewhere ?? null,
         });
       }
       return ready.sort(

@@ -27,10 +27,15 @@ const CRC_TABLE = (() => {
   return table;
 })();
 
+/** One more chunk into a running CRC-32 (start at 0xffffffff, finish with `^ 0xffffffff`). */
+export function crc32Update(crc: number, data: Uint8Array): number {
+  let c = crc;
+  for (const byte of data) c = (CRC_TABLE[(c ^ byte) & 0xff] ?? 0) ^ (c >>> 8);
+  return c >>> 0;
+}
+
 export function crc32(data: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const byte of data) crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
+  return (crc32Update(0xffffffff, data) ^ 0xffffffff) >>> 0;
 }
 
 // 1980-01-01 00:00:00 in MS-DOS format.
@@ -103,7 +108,7 @@ export function buildZip(entries: readonly ZipEntry[]): Buffer {
   return Buffer.concat([...locals, ...centrals, end]);
 }
 
-/** Reads back the names and bytes of a zip written by buildZip (tests and checks). */
+/** Reads back the names and bytes of a zip written by buildZip or zipStream (tests, checks). */
 export function readStoredZip(zip: Buffer): ZipEntry[] {
   const entries: ZipEntry[] = [];
   let at = 0;

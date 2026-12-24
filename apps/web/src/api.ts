@@ -2,6 +2,9 @@ import type {
   RedeemApprovalLinkResponse,
   SetupStatus,
   MarkPostedBody,
+  MarkScheduledBody,
+  ScheduledElsewhereResponse,
+  UndoScheduledBody,
   NotPostedBody,
   NotPostedResponse,
   PostingHistoryResponse,
@@ -50,6 +53,7 @@ import {
   redeemApprovalLinkResponseSchema,
   setupStatusSchema,
   notPostedResponseSchema,
+  scheduledElsewhereResponseSchema,
   postingHistoryResponseSchema,
   postingKitSchema,
   publicationResponseSchema,
@@ -455,6 +459,30 @@ export async function markNotPosted(
 ): Promise<NotPostedResponse> {
   return notPostedResponseSchema.parse(
     await request(`/posts/${postId}/not-posted`, json('POST', body)),
+  );
+}
+
+// --- Scheduled in the platform's own tool, and the week's zip (issue #46) -------------------
+
+/** Every file to post by hand in the brand's week, one zip (the Monday, YYYY-MM-DD). */
+export const weekArchiveUrl = (weekStart: string) =>
+  `/api/to-post/week-archive?${new URLSearchParams({ weekStart })}`;
+
+export async function markScheduled(
+  postId: string,
+  body: MarkScheduledBody,
+): Promise<ScheduledElsewhereResponse> {
+  return scheduledElsewhereResponseSchema.parse(
+    await request(`/posts/${postId}/scheduled`, json('POST', body)),
+  );
+}
+
+export async function undoScheduled(
+  postId: string,
+  body: UndoScheduledBody,
+): Promise<ScheduledElsewhereResponse> {
+  return scheduledElsewhereResponseSchema.parse(
+    await request(`/posts/${postId}/scheduled/undo`, json('POST', body)),
   );
 }
 
