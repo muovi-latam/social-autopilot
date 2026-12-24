@@ -91,6 +91,12 @@ export const envSchema = z.object({
     .trim()
     .regex(/^[A-Za-z0-9._-]{1,100}$/, 'letters, digits, dots, dashes and underscores')
     .default('social-autopilot'),
+  /**
+   * `social-autopilot mcp` with the embedded database: `on-demand` starts the local app (the
+   * dashboard and its worker) in the MCP server's own process when a tool sends a person there
+   * and no app is running, so approval links work without a terminal; `off` never starts it.
+   */
+  MCP_DASHBOARD: z.enum(['on-demand', 'off']).default('on-demand'),
   PORT: z.coerce.number().int().positive().default(3000),
   /**
    * The API has no authentication yet (TODO(auth)): it listens on localhost only unless HOST

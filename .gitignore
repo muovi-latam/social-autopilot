@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# The Claude Desktop extension bundles (npm run pack:mcpb).
+/build/
 .env
 .env.*
 !.env.example

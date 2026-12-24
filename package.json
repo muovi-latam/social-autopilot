@@ -21,7 +21,8 @@
     "format": "prettier --write .",
     "test": "npm run test --workspaces --if-present",
     "db:migrate": "npm run db:migrate --workspace apps/server",
-    "tokens:rotate": "npm run tokens:rotate --workspace apps/server"
+    "tokens:rotate": "npm run tokens:rotate --workspace apps/server",
+    "pack:mcpb": "node scripts/pack-mcpb.mjs"
   },
   "dependencies": {
     "@social-autopilot/server": "*"

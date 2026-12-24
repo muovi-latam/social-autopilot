@@ -474,7 +474,7 @@ export function createAssistantOps(runtime: AssistantRuntime) {
         versionId: link.postVersionId,
         versionNumber: link.versionNumber,
         expiresAt: link.expiresAt,
-        note: 'Give this link to the person who approves posts. It opens the post in the dashboard (the app must be running: social-autopilot start), works once, and only for this version. A new version needs a new link.',
+        note: 'Give this link to the person who approves posts. It opens the post in the dashboard, which must be running when it is opened (`social-autopilot start`, or the MCP server, which starts it for this link and keeps it while it runs), works once, and only for this version. A new version needs a new link.',
       };
     },
   };

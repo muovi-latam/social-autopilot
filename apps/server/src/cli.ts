@@ -16,7 +16,9 @@ Commands:
             keys delete NAME (social-autopilot keys help).
   mcp       Run the MCP server on stdin/stdout, for your own assistant (Claude Desktop or
             any MCP client). It talks to the running app if there is one, and opens the
-            data folder itself otherwise. It never approves, schedules or publishes.
+            data folder itself otherwise; when a tool sends a person to the dashboard, it
+            starts the app itself (MCP_DASHBOARD=off to never do that). It never approves,
+            schedules or publishes.
   help      Show this help.
 
 Settings are read from the environment and from the .env file of the repository, if any.
@@ -66,6 +68,7 @@ async function mcp(): Promise<void> {
     { StdioServerTransport },
     { loadSecrets },
     { secretStoreFor },
+    { startDashboard },
   ] = await Promise.all([
     import('./local.js'),
     import('./mcp/backend.js'),
@@ -73,16 +76,22 @@ async function mcp(): Promise<void> {
     import('@modelcontextprotocol/sdk/server/stdio.js'),
     import('./secrets/load.js'),
     import('./secrets/store.js'),
+    import('./mcp/dashboard.js'),
   ]);
   // The keys the environment does not set come from the keychain, as for `start`; nothing
   // is generated here (only the app does that, at its start).
-  const loaded = await loadSecrets(process.env, await secretStoreFor(process.env));
+  const secrets = await secretStoreFor(process.env);
+  const loaded = await loadSecrets(process.env, secrets);
   for (const note of loaded.notes) console.error(`warning: ${note}`);
   const { config } = localConfig(loaded.env);
   const backend = createBackend({
     config,
     env: loaded.env,
     runtimeOptions: { keychainKeys: loaded.fromKeychain },
+    // The dashboard, when a tool sends a person there and no app is running (MCP_DASHBOARD).
+    ...(config.MCP_DASHBOARD === 'on-demand'
+      ? { startDashboard: () => startDashboard({ env: process.env, secrets }) }
+      : {}),
   });
   const server = createMcpServer(backend, version());
   let closing = false;

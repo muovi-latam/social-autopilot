@@ -21,9 +21,31 @@ import { createRuntime } from '../runtime.js';
  *   (the lock file says the holder is the MCP server).
  * - With DATABASE_URL (a Postgres server) the MCP server always opens the database itself:
  *   Postgres takes any number of processes.
+ * - The tools whose result sends a person to the dashboard (DASHBOARD_TOOLS) need the app: when
+ *   none is running and `startDashboard` is given (MCP_DASHBOARD=on-demand, the default), the
+ *   MCP server gives the folder back, starts the local app in its own process, and from then on
+ *   every call goes to it, until the MCP server stops. That way an approval link works with no
+ *   terminal (the Claude Desktop extension), and the worker renders the previews.
  *
  * Calls are run one at a time, in order.
  */
+
+/**
+ * The tools that send a person to the dashboard (topics to approve, a post to approve) or queue
+ * work for the app's worker (the preview render of a draft).
+ */
+export const DASHBOARD_TOOLS: ReadonlySet<string> = new Set([
+  'propose_topics',
+  'submit_draft',
+  'revise_post',
+  'request_approval',
+]);
+
+/** The local app, started by the MCP server itself. */
+export interface StartedDashboard {
+  url: string;
+  stop(): Promise<void>;
+}
 
 export interface Backend {
   call(name: string, input: unknown): Promise<ToolResult>;
@@ -81,6 +103,11 @@ export interface DirectBackendOptions {
   appStartWaitMs?: number;
   runtimeOptions?: Omit<RuntimeOptions, 'env' | 'log' | 'warn'>;
   fetch?: typeof fetch;
+  /**
+   * Starts the local app in this process, for DASHBOARD_TOOLS when no app is running (embedded
+   * database only). Without it those tools run on the folder like the others.
+   */
+  startDashboard?: () => Promise<StartedDashboard>;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -103,6 +130,9 @@ export function createBackend(options: DirectBackendOptions): Backend & {
   let idle: NodeJS.Timeout | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   let route: 'app' | 'direct' | null = null;
+  let dashboard: StartedDashboard | null = null;
+  /** Set once starting the dashboard failed: the tools then run on the folder. */
+  let dashboardFailed = false;
 
   async function openSession(): Promise<Session> {
     const database = await openDatabase(config, { role: 'mcp', waitForMcpMs: 15_000 });
@@ -148,15 +178,34 @@ export function createBackend(options: DirectBackendOptions): Backend & {
     }
   }
 
-  async function callNow(name: string, input: unknown): Promise<ToolResult> {
-    if (!session) {
-      const url = await runningApp();
-      if (url) {
-        route = 'app';
-        return callRunningApp(url, name, input, options.fetch);
-      }
-      session = openSession();
+  /** The app this process started, starting it now if this tool needs it; null otherwise. */
+  async function ownDashboard(name: string): Promise<string | null> {
+    if (dashboard) return dashboard.url;
+    if (!options.startDashboard || !embedded || dashboardFailed || !DASHBOARD_TOOLS.has(name)) {
+      return null;
     }
+    // The app opens the folder itself: give it back first.
+    await closeSession();
+    try {
+      dashboard = await options.startDashboard();
+      log(`started the dashboard at ${dashboard.url}`);
+      return dashboard.url;
+    } catch (error) {
+      dashboardFailed = true;
+      log(
+        `warning: could not start the dashboard (${error instanceof Error ? error.message : String(error)}); the tools run on the data folder`,
+      );
+      return null;
+    }
+  }
+
+  async function callNow(name: string, input: unknown): Promise<ToolResult> {
+    const own = await ownDashboardOrRunning(name);
+    if (own) {
+      route = 'app';
+      return callRunningApp(own, name, input, options.fetch);
+    }
+    if (!session) session = openSession();
     if (idle) clearTimeout(idle);
     let opened: Session;
     try {
@@ -174,6 +223,16 @@ export function createBackend(options: DirectBackendOptions): Backend & {
     }
   }
 
+  /** Where the call goes over HTTP: the app this process started, a running app, or null. */
+  async function ownDashboardOrRunning(name: string): Promise<string | null> {
+    if (dashboard) return dashboard.url;
+    if (!session) {
+      const url = await runningApp();
+      if (url) return url;
+    }
+    return ownDashboard(name);
+  }
+
   return {
     call(name, input) {
       const result = queue.then(() => callNow(name, input));
@@ -189,6 +248,9 @@ export function createBackend(options: DirectBackendOptions): Backend & {
     async close() {
       await queue;
       await closeSession();
+      const started = dashboard;
+      dashboard = null;
+      await started?.stop();
     },
     lastRoute: () => route,
   };

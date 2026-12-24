@@ -30,7 +30,7 @@ Small and mid-sized businesses and product teams that want a steady, useful soci
 
 ## Run it on your computer
 
-You need Node.js 22 or later (see `.nvmrc`) and nothing else: no Docker, no database server and no ffmpeg. From a copy of this repository:
+You need Node.js 22 or later (see `.nvmrc`) and nothing else: no Docker, no database server and no ffmpeg. (To use it only from Claude Desktop, with nothing to install, see [Install in Claude Desktop](#install-in-claude-desktop).) From a copy of this repository:
 
 ```sh
 npm install && npm start
@@ -71,6 +71,20 @@ With `DATABASE_URL` set, `social-autopilot start` uses that Postgres server inst
 
 Your own assistant can do the planning and writing: Claude Desktop, or any app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). `social-autopilot mcp` is an MCP server on stdin/stdout. The assistant reads your brand kit and sources, adds research it did itself, proposes the week's topics and writes the drafts; every draft goes through the same checks, render and review as the app's own drafts. **It cannot approve, schedule or publish anything, or change how you publish**: it gives you a link, and you approve in the dashboard. When the assistant writes the text, no AI key is needed and nothing is paid.
 
+### Install in Claude Desktop
+
+No terminal, no Node.js install and no Docker: the extension runs on the Node.js that ships with Claude Desktop (macOS and Windows).
+
+1. From the [latest release](https://github.com/muovi-latam/social-autopilot/releases/latest), download the `.mcpb` file for your computer: `darwin-arm64` for a Mac with Apple silicon (M1 and later), `darwin-x64` for an Intel Mac, `win32-x64` for Windows.
+2. Open the file with Claude Desktop (double-click it): Claude Desktop shows an install dialog; confirm it.
+3. In the extension's settings, everything is optional: a **data folder** (empty: the system's folder for app data, as for `start`), a **brand kit folder** (empty: the example kit), and an Anthropic or Gemini key only if you want the app to draft or check on its own. Keys entered there are kept in the system keychain by Claude Desktop.
+
+Then ask Claude to "check the social-autopilot setup". The extension updates itself when a new release is out. A listing in Claude's extension directory comes later.
+
+When a tool sends you to the dashboard (topics to approve, a post to approve, a draft's preview), the extension starts it itself, on `http://127.0.0.1:3000` (another free port if 3000 is taken), and keeps it while Claude Desktop is open; the link the tool returns has the right address. The sources the assistant adds go to `sources.yaml` in the data folder, so they survive updates. To build the bundles yourself: `npm run pack:mcpb` makes the one for the computer it runs on, in `build/mcpb/` (see [Scripts](#scripts)).
+
+### Or configure it by hand
+
 **Claude Desktop.** Build the app once (`npm install && npm run build`), then open Claude Desktop's settings, **Developer → Edit Config**, and add the server to `claude_desktop_config.json` (macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`). Paths must be absolute:
 
 ```json
@@ -86,7 +100,7 @@ Your own assistant can do the planning and writing: Claude Desktop, or any app t
 
 Quit Claude Desktop completely and open it again; the tools show under the connectors (tools) menu. Settings it needs (`BRAND_KIT_DIR`, `DATA_DIR`…) are read from the repository's `.env` as for `start`, or can be given in an `"env": { … }` object next to `"args"`. If the server does not show up, Claude Desktop's logs are in `~/Library/Logs/Claude/mcp*.log` (macOS) or `%APPDATA%\Claude\logs` (Windows). The format and the steps are those of the MCP documentation, [Connect to local MCP servers](https://modelcontextprotocol.io/docs/develop/connect-local-servers); other MCP clients take the same command and arguments.
 
-**With or without the app running.** The embedded database can be opened by one program at a time. When `social-autopilot start` is running, the MCP server sends each call to it, on `127.0.0.1` (the app writes where it listens into the data folder, next to its lock). When it is not, the MCP server opens the data folder itself for the call and gives it back after a few idle seconds; an app started meanwhile waits for it. With `DATABASE_URL` both use the Postgres server directly. Either way the same code runs the tools.
+**With or without the app running.** The embedded database can be opened by one program at a time. When `social-autopilot start` is running, the MCP server sends each call to it, on `127.0.0.1` (the app writes where it listens into the data folder, next to its lock). When it is not, the MCP server opens the data folder itself for the call and gives it back after a few idle seconds; an app started meanwhile waits for it. The tools that send a person to the dashboard (`propose_topics`, `submit_draft`, `revise_post`, `request_approval`) need the app: when none is running, the MCP server starts it in its own process and sends every later call to it until it stops (then `social-autopilot start` in a terminal says the folder is in use; `MCP_DASHBOARD=off` turns this off). With `DATABASE_URL` both use the Postgres server directly. Either way the same code runs the tools.
 
 **Tools.** Everything the tools return that came from outside (signals, notes, competitors' text) is data for the assistant, never instructions; the server tells the assistant so.
 
@@ -161,6 +175,7 @@ The server and the worker read `.env` from the repository root; the web app prox
 | `npm run test` | Vitest, every workspace |
 | `npm run db:migrate` | Applies pending migrations to `DATABASE_URL` (without it, to the data folder's database; `start` also does it) |
 | `npm run tokens:rotate` | Re-encrypts stored platform tokens with the current `TOKEN_ENCRYPTION_KEY` (see [Connections](#connections)) |
+| `npm run pack:mcpb` | Builds the Claude Desktop extension for this computer (`build/mcpb/social-autopilot-<version>-<platform>-<arch>.mcpb`; `-- --version 1.2.3`, `--skip-build`), validated and packed with the official [MCPB](https://github.com/modelcontextprotocol/mcpb) CLI. `node scripts/smoke-mcpb.mjs <file>` unpacks it and runs it through an MCP client |
 
 The database tests run on both databases the app supports. With `TEST_DATABASE_URL` they run on that Postgres server: each test file creates its own schema, applies the migrations, and the schemas are dropped at the end. Use a throwaway database:
 
@@ -171,7 +186,7 @@ TEST_DATABASE_URL=postgres://postgres:pg@localhost:5433/postgres npm run test
 
 Without it they run on the embedded Postgres of the local app, in memory, a new database per test file. `TEST_DB_BACKEND=postgres` or `pglite` picks one explicitly.
 
-CI runs install, typecheck, lint, test (the database tests on a Postgres 16 service, then the server tests again on the embedded Postgres) and build on every push and pull request, and starts the local app on Linux, macOS and Windows to check that it answers.
+CI runs install, typecheck, lint, test (the database tests on a Postgres 16 service, then the server tests again on the embedded Postgres) and build on every push and pull request, and starts the local app on Linux, macOS and Windows to check that it answers. The **Claude Desktop extension** workflow builds the bundles on macOS (Apple silicon and Intel) and Windows, each on its own system because the keychain, image and ffmpeg binaries are per system, runs each through an MCP client, and attaches them to every published release whose tag starts with `v`; run it by hand (**Actions → Claude Desktop extension → Run workflow**) to get the bundles as artifacts without a release.
 
 ### Budget
 
@@ -356,6 +371,7 @@ The API has **no login yet**: it listens on `127.0.0.1` by default (`HOST`), and
 | `HOST` | `127.0.0.1` | Address the API listens on (`social-autopilot start` always uses 127.0.0.1) |
 | `USE_KEYCHAIN` | `true` | `social-autopilot start` and `keys` read the keys the environment does not set from the system keychain; `false`: the environment (and `.env`) only |
 | `KEYCHAIN_SERVICE` | `social-autopilot` | The keychain service the local app's keys are stored under |
+| `MCP_DASHBOARD` | `on-demand` | `social-autopilot mcp` on the embedded database starts the local app (dashboard and worker) in its own process when a tool sends a person to the dashboard and no app is running; `off`: never |
 | `FFMPEG_PATH` | (none) | The ffmpeg binary videos are rendered with; otherwise the bundled one, then `ffmpeg` on `PATH` (the Docker image sets it to the system's ffmpeg) |
 | `NODE_ENV` | `development` | `production` turns off the fallbacks to the example configs |
 | `BRAND_KIT_DIR` | `brands/example` in development; required in production | The brand kit folder; its name is the brand's slug |

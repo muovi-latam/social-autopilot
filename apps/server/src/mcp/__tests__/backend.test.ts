@@ -91,4 +91,74 @@ describe('MCP backend: the running app or the data folder', () => {
     expect(existsSync(join(dataDir, 'social-autopilot.lock'))).toBe(false);
     await backend.close();
   }, 60_000);
+
+  it('starts the dashboard for a tool that sends a person there, then sends every call to it', async () => {
+    const seen: string[] = [];
+    let starts = 0;
+    let stops = 0;
+    const backend = createBackend({
+      config: configFor(dataDir),
+      env: {},
+      idleMs: 200,
+      log: () => undefined,
+      startDashboard: async () => {
+        starts++;
+        // The data folder was given back before the app opens it.
+        expect(existsSync(join(dataDir, 'social-autopilot.lock'))).toBe(false);
+        return {
+          url: 'http://127.0.0.1:4555',
+          stop: async () => {
+            stops++;
+          },
+        };
+      },
+      fetch: async (input) => {
+        seen.push(String(input));
+        return Response.json({ ok: true, data: { from: 'dashboard' } });
+      },
+    });
+    // A read-only tool does not need it: the folder, directly.
+    expect(await backend.call('setup_status', {})).toMatchObject({ ok: true });
+    expect(backend.lastRoute()).toBe('direct');
+    expect(starts).toBe(0);
+    expect(await backend.call('request_approval', { postId: 'x' })).toEqual({
+      ok: true,
+      data: { from: 'dashboard' },
+    });
+    expect(backend.lastRoute()).toBe('app');
+    expect(await backend.call('setup_status', {})).toEqual({
+      ok: true,
+      data: { from: 'dashboard' },
+    });
+    expect(starts).toBe(1);
+    expect(seen).toEqual([
+      'http://127.0.0.1:4555/api/assistant/tools/request_approval',
+      'http://127.0.0.1:4555/api/assistant/tools/setup_status',
+    ]);
+    await backend.close();
+    expect(stops).toBe(1);
+  }, 60_000);
+
+  it('runs on the folder when the dashboard cannot start, and does not retry it', async () => {
+    let starts = 0;
+    const logs: string[] = [];
+    const backend = createBackend({
+      config: configFor(dataDir),
+      env: {},
+      idleMs: 200,
+      log: (m) => logs.push(m),
+      startDashboard: async () => {
+        starts++;
+        throw new Error('port trouble');
+      },
+    });
+    const result = await backend.call('request_approval', { postId: 'missing' });
+    // The folder answered (the post does not exist), not the dashboard.
+    expect(result).toMatchObject({ ok: false });
+    expect(backend.lastRoute()).toBe('direct');
+    await backend.call('request_approval', { postId: 'missing' });
+    expect(starts).toBe(1);
+    expect(logs.join('\n')).toMatch(/could not start the dashboard \(port trouble\)/);
+    await backend.close();
+  }, 60_000);
 });
