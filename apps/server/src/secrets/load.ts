@@ -17,6 +17,13 @@ export const SERVER_SECRETS = [
   // Not a secret, but the Connections page saves it next to its secret (issue #46).
   'META_APP_ID',
   'META_APP_SECRET',
+  // The own YouTube, LinkedIn and X apps (issue #46, part C): the ids are not secrets either.
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+  'LINKEDIN_CLIENT_ID',
+  'LINKEDIN_CLIENT_SECRET',
+  'X_CLIENT_ID',
+  'X_CLIENT_SECRET',
   'MANUAL_REMINDER_WEBHOOK_SECRET',
   'S3_ACCESS_KEY_ID',
   'S3_SECRET_ACCESS_KEY',

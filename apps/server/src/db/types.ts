@@ -352,6 +352,9 @@ export interface PlatformCredentialsTable {
   /** Migration 0012: the login's long-lived user token, encrypted; for the Audio API only. */
   user_token_ciphertext: string | null;
   user_token_expires_at: Timestamp | null;
+  /** Migration 0013: an own app's refresh token, encrypted with the same key; null if none. */
+  refresh_token_ciphertext: string | null;
+  refresh_token_expires_at: Timestamp | null;
 }
 
 /** Migration 0012: the Instagram catalog song chosen for one version of a Reel. */

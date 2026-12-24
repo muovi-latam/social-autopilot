@@ -21,6 +21,8 @@ import type {
   CatalogSong,
   ConnectionTestResponse,
   SaveMetaAppResponse,
+  SaveOwnAppResponse,
+  OwnAppProvider,
   VersionSong,
   OauthSessionResponse,
   Publication,
@@ -73,6 +75,7 @@ import {
   catalogSongSearchResponseSchema,
   connectionTestResponseSchema,
   saveMetaAppResponseSchema,
+  saveOwnAppResponseSchema,
   versionSongResponseSchema,
   oauthSessionResponseSchema,
   oauthStartResponseSchema,
@@ -605,4 +608,56 @@ export async function waitForBrand(slug: string, timeoutMs = 30_000): Promise<bo
     }
   }
   return false;
+}
+
+// --- The company's own YouTube, LinkedIn and X apps (issue #46, part C) -------------------
+
+export async function saveOwnApp(
+  provider: OwnAppProvider,
+  clientId: string,
+  clientSecret: string | null,
+  by: string,
+): Promise<SaveOwnAppResponse> {
+  return saveOwnAppResponseSchema.parse(
+    await request(
+      `/connections/apps/${provider}/app`,
+      json('PUT', { clientId, ...(clientSecret ? { clientSecret } : {}), by }),
+    ),
+  );
+}
+
+export async function forgetOwnApp(
+  provider: OwnAppProvider,
+  by: string,
+): Promise<ConnectionsResponse> {
+  return connectionsResponseSchema.parse(
+    await request(`/connections/apps/${provider}/app`, json('DELETE', { by })),
+  );
+}
+
+export async function startOwnAppLogin(provider: OwnAppProvider, by: string): Promise<string> {
+  return oauthStartResponseSchema.parse(
+    await request(`/connections/apps/${provider}/oauth/start`, json('POST', { by })),
+  ).url;
+}
+
+export async function testOwnApp(provider: OwnAppProvider): Promise<ConnectionTestResponse> {
+  return connectionTestResponseSchema.parse(
+    await request(`/connections/apps/${provider}/test`, json('POST', {})),
+  );
+}
+
+export async function checkOwnApp(provider: OwnAppProvider): Promise<ConnectionsResponse> {
+  return connectionsResponseSchema.parse(
+    await request(`/connections/apps/${provider}/check`, json('POST', {})),
+  );
+}
+
+export async function disconnectOwnApp(
+  provider: OwnAppProvider,
+  by: string,
+): Promise<ConnectionsResponse> {
+  return connectionsResponseSchema.parse(
+    await request(`/connections/apps/${provider}`, json('DELETE', { by })),
+  );
 }

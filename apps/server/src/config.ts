@@ -252,6 +252,44 @@ export const envSchema = z.object({
   PUBLIC_BASE_URL: optional(z.string().trim().url()),
   /** The HMAC key that signs those media URLs: at least 32 characters, random. */
   MEDIA_URL_SECRET: optional(z.string().min(32).max(512)),
+  /**
+   * The company's own apps on YouTube, LinkedIn and X (issue #46, part C). Each is optional;
+   * the Connections page saves the client id and secret into the keychain when these are not
+   * set. The environment always wins. The redirect address defaults, on the local app, to this
+   * computer's address (local.ts); elsewhere it must be set to this API's
+   * `/connections/apps/<provider>/callback` and registered with the platform.
+   */
+  GOOGLE_CLIENT_ID: optional(z.string().trim().min(4).max(200)),
+  /** Google calls the secret of a desktop client optional; a web client needs it. */
+  GOOGLE_CLIENT_SECRET: optional(z.string().trim().min(8).max(256)),
+  GOOGLE_REDIRECT_URI: optional(z.string().trim().url()),
+  LINKEDIN_CLIENT_ID: optional(z.string().trim().min(4).max(200)),
+  LINKEDIN_CLIENT_SECRET: optional(z.string().trim().min(8).max(256)),
+  LINKEDIN_REDIRECT_URI: optional(z.string().trim().url()),
+  /**
+   * The LinkedIn-Version header of every LinkedIn REST call (YYYYMM). LinkedIn supports a
+   * version "for a minimum of one year" (https://learn.microsoft.com/en-us/linkedin/marketing/versioning);
+   * 202611 was the latest on 2026-12-23.
+   */
+  LINKEDIN_API_VERSION: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'like 202611')
+    .default('202611'),
+  X_CLIENT_ID: optional(z.string().trim().min(4).max(200)),
+  X_CLIENT_SECRET: optional(z.string().trim().min(8).max(256)),
+  X_REDIRECT_URI: optional(z.string().trim().url()),
+  /**
+   * The privacy status of videos published to YouTube: `public` (YouTube's own default when
+   * none is sent), `unlisted` or `private`
+   * (https://developers.google.com/youtube/v3/docs/videos#status.privacyStatus).
+   */
+  YOUTUBE_PRIVACY_STATUS: z.enum(['public', 'unlisted', 'private']).default('public'),
+  /**
+   * Whether the brand's YouTube videos are made for kids (`status.selfDeclaredMadeForKids`).
+   * Unset: the field is not sent and YouTube asks in YouTube Studio as it does for any upload.
+   */
+  YOUTUBE_MADE_FOR_KIDS: optional(booleanFlag),
   /** How long a signed media URL works, in seconds. */
   PUBLIC_MEDIA_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
 });

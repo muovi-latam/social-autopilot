@@ -2,10 +2,11 @@ import type { Kysely } from 'kysely';
 import type { Database } from '../db/types.js';
 import { listCredentials, replaceCiphertext } from '../store/index.js';
 import type { TokenCipher } from './tokenCrypto.js';
-import { credentialContext, userTokenContext } from './tokenCrypto.js';
+import { credentialContext, refreshTokenContext, userTokenContext } from './tokenCrypto.js';
 
 /**
- * Key rotation (issue #23): re-encrypts every stored token whose key is not the current one.
+ * Key rotation (issue #23): re-encrypts every stored token whose key is not the current one,
+ * with the Meta user token and an own app's refresh token (issue #46) in the same update.
  *
  * 1. Generate a new key (`openssl rand -base64 32`).
  * 2. Put it in TOKEN_ENCRYPTION_KEY and the old one in TOKEN_ENCRYPTION_OLD_KEYS.
@@ -34,21 +35,26 @@ export async function rotateTokens(
         cipher.open({ keyId: credential.keyId, ciphertext: credential.ciphertext }, context),
         context,
       );
-      const user = credential.userTokenCiphertext
-        ? cipher.seal(
-            cipher.open(
-              { keyId: credential.keyId, ciphertext: credential.userTokenCiphertext },
-              userContext,
-            ),
-            userContext,
-          )
-        : null;
+      const reseal = (ciphertext: string | null, ctx: string) =>
+        ciphertext
+          ? cipher.seal(cipher.open({ keyId: credential.keyId, ciphertext }, ctx), ctx)
+          : null;
+      const user =
+        credential.provider === 'meta' ? reseal(credential.userTokenCiphertext, userContext) : null;
+      const refresh =
+        credential.provider === 'meta'
+          ? null
+          : reseal(
+              credential.refreshTokenCiphertext,
+              refreshTokenContext(credential.brandId, credential.provider),
+            );
       const ok = await replaceCiphertext(db, {
         id: credential.id,
         fromKeyId: credential.keyId,
         keyId: sealed.keyId,
         ciphertext: sealed.ciphertext,
         ...(user ? { userTokenCiphertext: user.ciphertext } : {}),
+        ...(refresh ? { refreshTokenCiphertext: refresh.ciphertext } : {}),
       });
       if (ok) rotated++;
       else failed.push(credential.id);

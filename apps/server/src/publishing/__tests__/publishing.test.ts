@@ -430,10 +430,14 @@ describeWithDb('connections', () => {
     expect(listing.body).not.toContain('ciphertext');
   });
 
-  it('allows the API mode only on Meta platforms, set up and connected', async () => {
+  it('allows the API mode only on platforms with an API, set up and connected', async () => {
     const s = await setup();
-    await expect(s.connections.setMode('linkedin', 'api', BY)).rejects.toThrow(
+    await expect(s.connections.setMode('tiktok', 'api', BY)).rejects.toThrow(
       /manual only for now.*issues\/23/,
+    );
+    // An own app (issue #46, part C) not set up on this server.
+    await expect(s.connections.setMode('linkedin', 'api', BY)).rejects.toThrow(
+      /needs LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET, LINKEDIN_REDIRECT_URI/,
     );
     await expect(s.connections.setMode('instagram', 'api', BY)).rejects.toThrow(
       /connect the Meta account first/,
@@ -464,9 +468,13 @@ describeWithDb('connections', () => {
       'manual',
       'manual',
     ]);
+    // Meta, and the own YouTube, LinkedIn and X apps (issue #46, part C); TikTok stays manual.
     expect(view.connections.filter((c) => c.apiAvailable).map((c) => c.platform)).toEqual([
       'instagram',
       'facebook',
+      'x',
+      'youtube',
+      'linkedin',
     ]);
   });
 

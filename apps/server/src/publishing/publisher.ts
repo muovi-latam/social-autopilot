@@ -1,7 +1,13 @@
 import { sql } from 'kysely';
 import type { Kysely, Selectable } from 'kysely';
-import type { Platform, PostDetail } from '@social-autopilot/core';
-import { hasApiMode } from '@social-autopilot/core';
+import type { OwnAppPlatform, Platform, PostDetail } from '@social-autopilot/core';
+import {
+  OWN_APP_PLATFORM,
+  OWN_APP_PROVIDERS,
+  hasApiMode,
+  isMetaPlatform,
+  ownAppProviderOf,
+} from '@social-autopilot/core';
 import type { Database, PublicationsTable } from '../db/types.js';
 import {
   PUBLISHER,
@@ -20,6 +26,10 @@ import {
   savePublicationProgress,
 } from '../store/index.js';
 import { getVersionSong } from '../store/versionSongs.js';
+import type { AppHttp } from './apps/http.js';
+import { createAppHttp } from './apps/http.js';
+import type { AppProgress, OpenedFile, YouTubeOptions } from './apps/publish.js';
+import { publishWithOwnApp } from './apps/publish.js';
 import type { Connections } from './connections.js';
 import type { GraphClient } from './meta/graph.js';
 import { GraphError } from './meta/graph.js';
@@ -44,7 +54,8 @@ import { signedMediaUrl } from './signedMedia.js';
  *    blocking check stands (`version_blocking_reasons`, migration 0007), the render is done with
  *    its files, and the connection is healthy. Any other refusal → failed, with the reason;
  *    nothing is published.
- * 4. Publish through the Graph API (meta/publish.ts), saving each id as it is created.
+ * 4. Publish through the Graph API (meta/publish.ts), or the company's own YouTube, LinkedIn or
+ *    X app (apps/publish.ts, issue #46 part C), saving each id as it is created.
  * 5. Published → the publication and the post are published, with the external id and the
  *    permalink. A transient error (rate limit, 5xx, network) → queued again with backoff, the
  *    post stays scheduled; a permission, token or policy error, or the last attempt → failed,
@@ -57,13 +68,23 @@ export interface PublisherDeps {
   brandId: string;
   enabled: boolean;
   disabledPlatforms: readonly Platform[];
-  /** What the API mode still needs from the environment; while any is missing the sweep does nothing. */
+  /**
+   * What the Meta API mode still needs from the environment; while any is missing, Instagram and
+   * Facebook posts wait. The own YouTube, LinkedIn and X apps have their own needs (ownApps.ts).
+   */
   setupMissing: string[];
   maxAttempts: number;
   retryBaseSeconds: number;
   connections: Connections;
   graph: GraphClient;
   media: SignedMediaConfig | null;
+  /** The own apps' HTTP client (a fake one in tests). */
+  http?: AppHttp;
+  /** A rendered file's bytes: the own apps upload the file itself (no public URL needed). */
+  readFile?: (fileId: string) => Promise<OpenedFile>;
+  youtube?: YouTubeOptions;
+  /** LinkedIn-Version (LINKEDIN_API_VERSION). */
+  linkedinVersion?: string;
   leaseMs?: number;
   log?: (message: string) => void;
   now?: () => Date;
@@ -82,6 +103,8 @@ export interface SweepResult {
 export interface Publisher {
   sweep(): Promise<SweepResult>;
 }
+
+const API_PLATFORM_COUNT = 2 + OWN_APP_PROVIDERS.length;
 
 /** A worker holds a publication this long; video processing polls for up to 5 minutes. */
 export const DEFAULT_PUBLISH_LEASE_MS = 15 * 60_000;
@@ -113,6 +136,28 @@ export function createPublisher(deps: PublisherDeps): Publisher {
   const log = deps.log ?? (() => undefined);
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const leaseMs = deps.leaseMs ?? DEFAULT_PUBLISH_LEASE_MS;
+  const http = deps.http ?? createAppHttp();
+  const apps = deps.connections.apps;
+
+  /** Platforms whose API mode cannot run on this server now, and why. */
+  function blockedPlatforms(): Map<Platform, string> {
+    const blocked = new Map<Platform, string>();
+    if (deps.setupMissing.length > 0) {
+      const reason = `the API mode is not set up: missing ${deps.setupMissing.join(', ')}`;
+      blocked.set('instagram', reason);
+      blocked.set('facebook', reason);
+    }
+    for (const provider of OWN_APP_PROVIDERS) {
+      const gaps = apps.missing(provider);
+      if (gaps.length > 0) {
+        blocked.set(
+          OWN_APP_PLATFORM[provider],
+          `the ${provider} app is not set up: missing ${gaps.join(', ')}`,
+        );
+      }
+    }
+    return blocked;
+  }
 
   async function switchesHold(platform: Platform): Promise<string | null> {
     if (!deps.enabled) return 'PUBLISHING_ENABLED is off';
@@ -152,6 +197,21 @@ export function createPublisher(deps: PublisherDeps): Publisher {
       throw new Refused('the version has no finished render with files to publish');
     }
     if (!hasApiMode(post.platform)) throw new Refused(`${post.platform} has no API mode yet`);
+    if (ownAppProviderOf(post.platform)) {
+      const access = await apps.access(post.platform as OwnAppPlatform);
+      if (!access.ok) throw new Refused(access.reason);
+      if (!deps.readFile) throw new Held('this server cannot read rendered files for upload');
+      return {
+        kind: 'app' as const,
+        readFile: deps.readFile,
+        post,
+        latest,
+        files,
+        access,
+        platform: post.platform as OwnAppPlatform,
+      };
+    }
+    if (!isMetaPlatform(post.platform)) throw new Refused(`${post.platform} has no API mode yet`);
     const credential = await deps.connections.credentialFor(post.platform);
     if (!credential.ok) throw new Refused(credential.reason);
     if (!deps.media) throw new Held('PUBLIC_BASE_URL and MEDIA_URL_SECRET are not set');
@@ -164,6 +224,7 @@ export function createPublisher(deps: PublisherDeps): Publisher {
       );
     }
     return {
+      kind: 'meta' as const,
       post,
       latest,
       files,
@@ -182,8 +243,47 @@ export function createPublisher(deps: PublisherDeps): Publisher {
   async function attempt(pub: Selectable<PublicationsTable>, result: SweepResult) {
     let token: string | null = null;
     let usedUserToken = false;
+    let appCredentialId: string | null = null;
     try {
       const ready = await preflight(pub);
+      if (ready.kind === 'app') {
+        token = ready.access.token;
+        appCredentialId = ready.access.credential.id;
+        const content = ready.latest.content;
+        const readFile = ready.readFile;
+        const outcome = await publishWithOwnApp(http, {
+          platform: ready.platform,
+          format: ready.post.format,
+          text: content.text,
+          title: content.title ?? null,
+          thread: content.thread ?? null,
+          hashtags: content.hashtags ?? [],
+          altTexts: (content.mediaPlan?.slots ?? []).map((s) => s.alt ?? null),
+          files: ready.files,
+          readFile,
+          profile: ready.access.profile,
+          token,
+          youtube: deps.youtube ?? { privacyStatus: 'public', madeForKids: null },
+          linkedinVersion: deps.linkedinVersion ?? '202611',
+          progress: (pub.progress ?? {}) as AppProgress,
+          saveProgress: (progress) => savePublicationProgress(db, pub.id, progress),
+          sleep,
+          now,
+          log,
+        });
+        await completePublication(db, pub.id, {
+          externalId: outcome.externalId,
+          permalink: outcome.permalink,
+          publishedBy: PUBLISHER,
+          note: outcome.note,
+        });
+        await markCredentialSuccess(db, ready.access.credential.id);
+        result.published++;
+        log(
+          `publisher: published post ${pub.post_id} on ${pub.platform} (${outcome.externalId ?? 'id unknown'})`,
+        );
+        return;
+      }
       // With a catalog song the whole Reel is made with the user token, as the Audio API asks.
       usedUserToken = ready.song !== null && ready.credential.userToken !== null;
       token = usedUserToken ? ready.credential.userToken : ready.credential.token;
@@ -238,7 +338,9 @@ export function createPublisher(deps: PublisherDeps): Publisher {
       }
       const transient =
         !(error instanceof Refused) && (!(error instanceof GraphError) || error.transient);
-      if (error instanceof GraphError && error.kind === 'token') {
+      if (error instanceof GraphError && error.kind === 'token' && appCredentialId) {
+        await apps.markRevoked(appCredentialId, message);
+      } else if (error instanceof GraphError && error.kind === 'token') {
         const credential = await deps.connections.credentialFor(pub.platform);
         // A refused user token says nothing about the Page token: only catalog songs stop.
         if (credential.ok && usedUserToken) await dropUserToken(db, credential.credential.id);
@@ -278,15 +380,20 @@ export function createPublisher(deps: PublisherDeps): Publisher {
         released: 0,
       };
       if (!deps.enabled) return { ...result, reason: 'PUBLISHING_ENABLED is off' };
-      if (deps.setupMissing.length > 0) {
-        const reason = `the API mode is not set up: missing ${deps.setupMissing.join(', ')}`;
+      const blocked = blockedPlatforms();
+      if (blocked.size === API_PLATFORM_COUNT) {
+        const reason =
+          deps.setupMissing.length > 0
+            ? `the API mode is not set up: missing ${deps.setupMissing.join(', ')}`
+            : [...new Set(blocked.values())].join('; ');
         log(`publisher: ${reason}`);
         return { ...result, reason };
       }
       result.ran = true;
+      // A platform whose app is not set up is left alone: its posts stay scheduled.
       const due = await listDuePosts(db, {
         brandId,
-        disabledPlatforms: deps.disabledPlatforms,
+        disabledPlatforms: [...new Set([...deps.disabledPlatforms, ...blocked.keys()])],
         now: now(),
       });
       for (const { postId, versionId } of due) {

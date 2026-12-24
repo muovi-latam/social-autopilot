@@ -104,3 +104,6 @@ export const sessionContext = (sessionId: string, field: 'verifier' | 'user_toke
 /** Associated data of a credential's user token (the Audio API's), apart from its Page token. */
 export const userTokenContext = (brandId: string, provider: string) =>
   `credential:${brandId}:${provider}:user_token`;
+/** Associated data of an own app's refresh token (issue #46, part C), apart from its access token. */
+export const refreshTokenContext = (brandId: string, provider: string) =>
+  `credential:${brandId}:${provider}:refresh_token`;

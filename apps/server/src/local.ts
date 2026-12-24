@@ -27,6 +27,19 @@ export const LOCAL_HOST = '127.0.0.1';
 export const localRedirectUri = (port: number) =>
   `http://localhost:${port}/api/connections/meta/callback`;
 
+/**
+ * Where an own app's login (YouTube, LinkedIn, X; issue #46, part C) sends the person back on
+ * the local app. The name is 127.0.0.1, the app's own address: Google recommends the loopback
+ * IP over "localhost" for desktop apps
+ * (https://developers.google.com/identity/protocols/oauth2/native-app), and X says "For local
+ * development, use `http://127.0.0.1` (not `localhost`)"
+ * (https://docs.x.com/resources/fundamentals/developer-apps). LinkedIn documents only HTTPS
+ * redirect addresses for this flow; whether it accepts this one is not confirmed (the
+ * Connections page says so).
+ */
+export const localAppRedirectUri = (port: number, provider: 'google' | 'linkedin' | 'x') =>
+  `http://${LOCAL_HOST}:${port}/api/connections/apps/${provider}/callback`;
+
 /** The built web app the local app serves. */
 export const WEB_DIST = join(REPO_ROOT, 'apps', 'web', 'dist');
 
@@ -84,9 +97,14 @@ export function localConfig(env: NodeJS.ProcessEnv): { config: Config; notes: st
   // addresses, and only while the app is in development mode
   // (https://developers.facebook.com/blog/post/2018/06/08/enforce-https-facebook-login/), so
   // the name is localhost, not 127.0.0.1.
-  const config: Config = withUrl.META_REDIRECT_URI
-    ? withUrl
-    : { ...withUrl, META_REDIRECT_URI: localRedirectUri(withUrl.PORT) };
+  const config: Config = {
+    ...withUrl,
+    META_REDIRECT_URI: withUrl.META_REDIRECT_URI ?? localRedirectUri(withUrl.PORT),
+    GOOGLE_REDIRECT_URI: withUrl.GOOGLE_REDIRECT_URI ?? localAppRedirectUri(withUrl.PORT, 'google'),
+    LINKEDIN_REDIRECT_URI:
+      withUrl.LINKEDIN_REDIRECT_URI ?? localAppRedirectUri(withUrl.PORT, 'linkedin'),
+    X_REDIRECT_URI: withUrl.X_REDIRECT_URI ?? localAppRedirectUri(withUrl.PORT, 'x'),
+  };
   return { config, notes };
 }
 

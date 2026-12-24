@@ -39,6 +39,13 @@ export const SECRET_FIELDS = [
   'TOKEN_ENCRYPTION_OLD_KEYS',
   'META_APP_SECRET',
   'MEDIA_URL_SECRET',
+  // The own YouTube, LinkedIn and X apps (issue #46, part C).
+  'refresh_token',
+  'refreshToken',
+  'refresh_token_ciphertext',
+  'GOOGLE_CLIENT_SECRET',
+  'LINKEDIN_CLIENT_SECRET',
+  'X_CLIENT_SECRET',
 ] as const;
 
 const PARAMS = [
@@ -52,6 +59,7 @@ const PARAMS = [
   'token',
   'appsecret_proof',
   'sig',
+  'refresh_token',
 ].join('|');
 
 const PATTERNS: [RegExp, string][] = [
@@ -60,14 +68,17 @@ const PATTERNS: [RegExp, string][] = [
   // JSON: "name": "value"
   [
     new RegExp(
-      `"(${PARAMS}|accessToken|token_ciphertext|authorization|cookie|set-cookie)"\\s*:\\s*"[^"]*"`,
+      `"(${PARAMS}|accessToken|refreshToken|token_ciphertext|authorization|cookie|set-cookie)"\\s*:\\s*"[^"]*"`,
       'gi',
     ),
     `"$1":"${REDACTED}"`,
   ],
   // headers
   [/\b(authorization|cookie|set-cookie)(\s*[:=]\s*)("?)[^\n"]+/gi, `$1$2$3${REDACTED}`],
-  [/\b(OAuth|Bearer)\s+[A-Za-z0-9._~+/=|-]{8,}/g, `$1 ${REDACTED}`],
+  [/\b(OAuth|Bearer|Basic)\s+[A-Za-z0-9._~+/=|-]{8,}/g, `$1 ${REDACTED}`],
+  // Google access and refresh tokens (ya29. and 1//)
+  [/\bya29\.[A-Za-z0-9._-]{8,}/g, REDACTED],
+  [/\b1\/\/[A-Za-z0-9._-]{8,}/g, REDACTED],
   // token shapes: Meta user/Page/system-user tokens, Instagram tokens
   [/\bEAA[A-Za-z0-9]{16,}/g, REDACTED],
   [/\bIG[QA][A-Za-z0-9_-]{16,}/g, REDACTED],

@@ -5,6 +5,8 @@ import {
   disconnectBodySchema,
   forgetMetaAppBodySchema,
   oauthStartBodySchema,
+  ownAppProviderSchema,
+  saveOwnAppBodySchema,
   pasteTokenBodySchema,
   pauseBodySchema,
   platformSchema,
@@ -18,6 +20,7 @@ import {
 import { StoreError } from '../store/errors.js';
 import type { Connections } from './connections.js';
 import { isLocalRedirect } from './connections.js';
+import type { OwnAppProvider } from '@social-autopilot/core';
 import type { SignedFile } from './setup.js';
 import type { VersionSongs } from './versionSongs.js';
 
@@ -48,8 +51,17 @@ export interface PublishingRoutesDeps {
 }
 
 export const OAUTH_COOKIE = 'sa_meta_oauth';
+/** The login cookie of an own app (issue #46, part C): one per provider, like Meta's. */
+export const appOauthCookie = (provider: OwnAppProvider) => `sa_${provider}_oauth`;
+
+const PROVIDER_NAME: Record<OwnAppProvider, string> = {
+  google: 'Google',
+  linkedin: 'LinkedIn',
+  x: 'X',
+};
 
 const platformParams = z.object({ platform: platformSchema });
+const providerParams = z.object({ provider: ownAppProviderSchema });
 const idParams = z.object({ id: z.string().uuid() });
 const versionParams = z.object({ id: z.string().uuid(), versionId: z.string().uuid() });
 const songQuery = z.object({ q: z.string().max(100).optional() });
@@ -77,9 +89,9 @@ function cookie(request: FastifyRequest, name: string): string | undefined {
 }
 
 export function registerPublishingRoutes(app: FastifyInstance, deps: PublishingRoutesDeps): void {
-  const setCookie = (value: string, maxAge: number) =>
+  const setCookie = (value: string, maxAge: number, name = OAUTH_COOKIE) =>
     [
-      `${OAUTH_COOKIE}=${encodeURIComponent(value)}`,
+      `${name}=${encodeURIComponent(value)}`,
       'Path=/',
       'HttpOnly',
       'SameSite=Lax',
@@ -216,6 +228,94 @@ export function registerPublishingRoutes(app: FastifyInstance, deps: PublishingR
   app.delete('/connections/meta', async (request) => {
     const body = disconnectBodySchema.parse(request.body ?? {});
     return deps.connections.disconnect(body.by);
+  });
+
+  // --- The company's own YouTube, LinkedIn and X apps (issue #46, part C) ------------------
+  // The same shape as Meta's routes: no route returns a token or a secret; the callback answers
+  // with a redirect to the web app, never the code or the token.
+  const apps = deps.connections.apps;
+
+  /** The client id and secret, checked with the platform and kept in the keychain. */
+  app.put('/connections/apps/:provider/app', async (request, reply) => {
+    const { provider } = providerParams.parse(request.params);
+    const body = saveOwnAppBodySchema.parse(request.body ?? {});
+    reply.header('cache-control', 'no-store');
+    const checked = await apps.saveApp(provider, body);
+    return { checked, connections: await deps.connections.view() };
+  });
+
+  app.delete('/connections/apps/:provider/app', async (request) => {
+    const { provider } = providerParams.parse(request.params);
+    const body = forgetMetaAppBodySchema.parse(request.body ?? {});
+    await apps.forgetApp(provider, body.by);
+    return deps.connections.view();
+  });
+
+  /** Starts the platform's login: its URL, and an HttpOnly cookie binding it to this browser. */
+  app.post('/connections/apps/:provider/oauth/start', async (request, reply) => {
+    const { provider } = providerParams.parse(request.params);
+    const body = oauthStartBodySchema.parse(request.body ?? {});
+    const redirect = apps.redirectUri(provider);
+    if (redirect && isLocalRedirect(redirect)) {
+      const expected = new URL(redirect).host;
+      const host = (request.headers.host ?? '').toLowerCase();
+      if (host !== expected) {
+        throw new StoreError(
+          'conflict',
+          `open this page at http://${expected}/#/connections to connect: the ${PROVIDER_NAME[provider]} login comes back to that address`,
+        );
+      }
+    }
+    const started = await apps.startOauth(provider, body.by);
+    reply.header(
+      'set-cookie',
+      setCookie(started.binding, started.maxAgeSeconds, appOauthCookie(provider)),
+    );
+    reply.header('cache-control', 'no-store');
+    return { url: started.url };
+  });
+
+  /** The platform sends the person back here; refused unless `state` matches this browser's login. */
+  app.get('/connections/apps/:provider/callback', async (request, reply) => {
+    const { provider } = providerParams.parse(request.params);
+    const query = callbackQuery.parse(request.query ?? {});
+    const target = (params: Record<string, string>) =>
+      `${deps.webPath}#/connections?${new URLSearchParams({ app: provider, ...params })}`;
+    reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
+    reply.header('set-cookie', setCookie('', 0, appOauthCookie(provider)));
+    try {
+      const profile = await apps.completeOauth(provider, {
+        code: query.error ? undefined : query.code,
+        state: query.state,
+        binding: cookie(request, appOauthCookie(provider)),
+      });
+      return reply.redirect(target({ connected: profile.name }), 303);
+    } catch (error) {
+      const message =
+        error instanceof StoreError
+          ? error.message
+          : `the ${PROVIDER_NAME[provider]} login could not be completed`;
+      if (!(error instanceof StoreError))
+        app.log.error({ err: error }, 'app oauth callback failed');
+      return reply.redirect(target({ appError: message }), 303);
+    }
+  });
+
+  /** Read-only checks: nothing is created or published. */
+  app.post('/connections/apps/:provider/test', async (request) => {
+    const { provider } = providerParams.parse(request.params);
+    return apps.testConnection(provider);
+  });
+
+  /** Checks (and renews where allowed) every login now; the worker does it daily. */
+  app.post('/connections/apps/:provider/check', async () => deps.connections.checkHealth());
+
+  /** Disconnect: the stored tokens are deleted (and revoked where documented); manual again. */
+  app.delete('/connections/apps/:provider', async (request) => {
+    const { provider } = providerParams.parse(request.params);
+    const body = disconnectBodySchema.parse(request.body ?? {});
+    await apps.disconnect(provider, body.by);
+    return deps.connections.view();
   });
 
   const songs = deps.songs;

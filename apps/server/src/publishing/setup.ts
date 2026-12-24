@@ -11,6 +11,9 @@ import { META_APP_NAMES } from './connections.js';
 import type { SignedMediaConfig, SignedMediaExt } from './signedMedia.js';
 import { SIGNED_MEDIA_EXTENSIONS, verifySignedMedia } from './signedMedia.js';
 import { createTokenCipher } from './tokenCrypto.js';
+import type { OwnAppsConfig } from './ownApps.js';
+import { OWN_APP_SPECS } from './apps/oauth.js';
+import { OWN_APP_PROVIDERS } from '@social-autopilot/core';
 
 /**
  * What the API mode needs from the environment, read once at start (the Meta app can also be
@@ -69,7 +72,41 @@ export function publishingSetupFromConfig(
     media,
     redirectUri: config.META_REDIRECT_URI ?? null,
     metaAppSource,
+    ownApps: ownAppsFromConfig(config, fromKeychain),
   };
+}
+
+/**
+ * The own YouTube, LinkedIn and X apps (issue #46, part C) from the settings: GOOGLE_*,
+ * LINKEDIN_* and X_* CLIENT_ID, CLIENT_SECRET and REDIRECT_URI. Unlike the Meta app, they need
+ * no public media address: they upload the file itself.
+ */
+export function ownAppsFromConfig(
+  config: Config,
+  fromKeychain: ReadonlySet<string> = new Set(),
+): OwnAppsConfig {
+  const read = (name: string): string | null => {
+    const value = (config as unknown as Record<string, unknown>)[name];
+    return typeof value === 'string' && value.length > 0 ? value : null;
+  };
+  const entries = OWN_APP_PROVIDERS.map((provider) => {
+    const { id, secret, redirect } = OWN_APP_SPECS[provider].settings;
+    const clientId = read(id);
+    const clientSecret = read(secret);
+    const inEnvironment = [id, secret].some(
+      (name) => read(name) !== null && !fromKeychain.has(name),
+    );
+    return [
+      provider,
+      {
+        clientId,
+        clientSecret,
+        redirectUri: read(redirect),
+        source: inEnvironment ? 'environment' : clientId || clientSecret ? 'keychain' : null,
+      },
+    ] as const;
+  });
+  return Object.fromEntries(entries) as OwnAppsConfig;
 }
 
 export interface SignedFile {
@@ -164,4 +201,56 @@ export async function adoptKeychainMetaApp(
     setup.metaAppSource = null;
     setup.missing.splice(0, setup.missing.length, ...META_APP_NAMES, ...rest);
   }
+}
+
+/**
+ * The keychain's word on the own YouTube, LinkedIn and X apps, read each time a runtime is built
+ * (a brand switch builds a new one from settings read at start), as adoptKeychainMetaApp does
+ * for Meta: an app saved or removed on the Connections page survives the switch. The
+ * environment, when it sets an app, still wins; a keychain that cannot be read changes nothing.
+ */
+export async function adoptKeychainOwnApps(
+  setup: PublishingSetup,
+  secrets: SecretStore | UnavailableStore | null | undefined,
+): Promise<void> {
+  if (!setup.ownApps || !secrets || isUnavailable(secrets)) return;
+  for (const provider of OWN_APP_PROVIDERS) {
+    const app = setup.ownApps[provider];
+    if (app.source === 'environment') continue;
+    const { id, secret } = OWN_APP_SPECS[provider].settings;
+    let clientId: string | null;
+    let clientSecret: string | null;
+    try {
+      [clientId, clientSecret] = await Promise.all([secrets.get(id), secrets.get(secret)]);
+    } catch {
+      continue;
+    }
+    setup.ownApps[provider] = {
+      clientId: clientId || null,
+      clientSecret: clientId ? clientSecret || null : null,
+      redirectUri: app.redirectUri,
+      source: clientId ? 'keychain' : null,
+    };
+  }
+}
+
+/**
+ * A rendered file's bytes, for the own apps to upload (issue #46, part C): only files of a
+ * finished render, read from the media store. Nothing leaves this server but to the platform.
+ */
+export function createRenderFileReader(deps: { db: Kysely<Database>; store: MediaStore }) {
+  return async (fileId: string): Promise<{ bytes: Buffer; mime: string }> => {
+    const row = await deps.db
+      .selectFrom('renders as r')
+      .innerJoin('render_sets as s', 's.id', 'r.render_set_id')
+      .select(['r.storage_key', 'r.mime', 's.status'])
+      .where('r.id', '=', fileId)
+      .executeTakeFirst();
+    if (!row || row.status !== 'done') throw new Error(`rendered file ${fileId} not found`);
+    const stored = await deps.store.get(row.storage_key);
+    if (!stored) throw new Error(`rendered file ${fileId} is missing from the media store`);
+    const chunks: Buffer[] = [];
+    for await (const chunk of stored.body) chunks.push(chunk as Buffer);
+    return { bytes: Buffer.concat(chunks), mime: row.mime };
+  };
 }

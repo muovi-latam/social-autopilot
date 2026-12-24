@@ -17,15 +17,47 @@ const actor = z.string().trim().min(1, 'required').max(200);
 export const CONNECTIONS_ISSUE_URL = 'https://github.com/muovi-latam/social-autopilot/issues/23';
 
 /**
- * Platforms whose API mode is implemented. Instagram and the Facebook Page share one Meta
- * connection (one Page access token, the Page's linked Instagram professional account).
+ * The platforms that share the Meta connection: one Page access token, the Page's linked
+ * Instagram professional account (issue #23).
  */
-export const API_PLATFORMS = ['instagram', 'facebook'] as const satisfies readonly Platform[];
+export const META_PLATFORMS = ['instagram', 'facebook'] as const satisfies readonly Platform[];
+export const isMetaPlatform = (platform: Platform): platform is (typeof META_PLATFORMS)[number] =>
+  (META_PLATFORMS as readonly Platform[]).includes(platform);
+
+/**
+ * The company's own developer app on a platform other than Meta (issue #46, part C): Google
+ * for YouTube, LinkedIn for the person's own LinkedIn profile, X. Each publishes to one platform.
+ */
+export const OWN_APP_PROVIDERS = ['google', 'linkedin', 'x'] as const;
+export const ownAppProviderSchema = z.enum(OWN_APP_PROVIDERS);
+export type OwnAppProvider = z.infer<typeof ownAppProviderSchema>;
+
+/** The platform each own app publishes to. */
+export const OWN_APP_PLATFORM = {
+  google: 'youtube',
+  linkedin: 'linkedin',
+  x: 'x',
+} as const satisfies Record<OwnAppProvider, Platform>;
+export type OwnAppPlatform = (typeof OWN_APP_PLATFORM)[OwnAppProvider];
+
+export const ownAppProviderOf = (platform: Platform): OwnAppProvider | null =>
+  OWN_APP_PROVIDERS.find((p) => OWN_APP_PLATFORM[p] === platform) ?? null;
+
+/**
+ * Platforms whose API mode is implemented: Meta's two, and the three own apps. TikTok stays
+ * manual: an unaudited app posts private only (issue #46, "Platform facts").
+ */
+export const API_PLATFORMS = [
+  ...META_PLATFORMS,
+  'youtube',
+  'linkedin',
+  'x',
+] as const satisfies readonly Platform[];
 export const hasApiMode = (platform: Platform): platform is (typeof API_PLATFORMS)[number] =>
   (API_PLATFORMS as readonly Platform[]).includes(platform);
 
 /** Who issues the credential a platform publishes with. */
-export const credentialProviderSchema = z.enum(['meta']);
+export const credentialProviderSchema = z.enum(['meta', ...OWN_APP_PROVIDERS]);
 export type CredentialProvider = z.infer<typeof credentialProviderSchema>;
 
 /** How the credential was obtained: Facebook Login, or a long-lived Page token pasted in. */
@@ -67,6 +99,16 @@ export const connectedAccountSchema = z.object({
 });
 export type ConnectedAccount = z.infer<typeof connectedAccountSchema>;
 
+/** The account an own app connected: never a token. */
+export const profileAccountSchema = z.object({
+  /** The platform's id: a YouTube channel id, a LinkedIn member id (OpenID `sub`), an X user id. */
+  id: z.string(),
+  name: z.string(),
+  /** The public handle, when the platform has one (@user on X). */
+  handle: z.string().nullable(),
+});
+export type ProfileAccount = z.infer<typeof profileAccountSchema>;
+
 export const connectionSchema = z.object({
   platform: platformSchema,
   /** `manual` (default): a person posts it. `api`: the worker publishes it. */
@@ -85,7 +127,12 @@ export const connectionSchema = z.object({
       provider: credentialProviderSchema,
       method: credentialMethodSchema,
       status: credentialStatusSchema,
-      account: connectedAccountSchema,
+      /** The Meta Page and Instagram account; null for an own app's credential. */
+      account: connectedAccountSchema.nullable(),
+      /** The account an own app's login connected (YouTube channel, LinkedIn member, X user). */
+      profile: profileAccountSchema.nullable().default(null),
+      /** Whether the tool can renew the access token by itself (a refresh token it holds). */
+      refreshable: z.boolean().default(false),
       scopes: z.array(z.string()),
       /** The permissions this platform needs that the token does not have. */
       missingScopes: z.array(z.string()),
@@ -111,6 +158,29 @@ export const connectionSchema = z.object({
     .nullable(),
 });
 export type Connection = z.infer<typeof connectionSchema>;
+
+/** What one own app needs and has, for its guided setup on the Connections page. No secret. */
+export const ownAppSetupSchema = z.object({
+  provider: ownAppProviderSchema,
+  platform: platformSchema,
+  /** The client id (not a secret); null until saved. */
+  clientId: z.string().nullable(),
+  /** Whether a client secret is saved (never the secret). */
+  hasClientSecret: z.boolean(),
+  /** Where the client id and secret come from: the environment wins over the keychain. */
+  source: z.enum(['environment', 'keychain']).nullable(),
+  canSave: z.boolean(),
+  cannotSaveReason: z.string().nullable(),
+  /** The exact address the platform's login sends the person back to. */
+  redirectUri: z.string().nullable(),
+  /** The redirect is plain http on this computer. */
+  localRedirect: z.boolean(),
+  /** What this app still needs (setting names); empty when it can connect. */
+  missing: z.array(z.string()),
+  /** Whether the platform confirmed the client id and secret when they were saved here. */
+  checked: z.boolean().default(false),
+});
+export type OwnAppSetup = z.infer<typeof ownAppSetupSchema>;
 
 export const connectionsResponseSchema = z.object({
   brandId: uuid,
@@ -139,6 +209,8 @@ export const connectionsResponseSchema = z.object({
     localRedirect: z.boolean(),
   }),
   connections: z.array(connectionSchema),
+  /** The company's own YouTube, LinkedIn and X apps (issue #46, part C). */
+  ownApps: z.array(ownAppSetupSchema).default([]),
   issueUrl: z.string(),
 });
 export type ConnectionsResponse = z.infer<typeof connectionsResponseSchema>;
@@ -207,7 +279,17 @@ export type SaveMetaAppResponse = z.infer<typeof saveMetaAppResponseSchema>;
 
 /** One read-only check of the connection: nothing is created or published. */
 export const connectionCheckSchema = z.object({
-  id: z.enum(['permissions', 'page', 'instagram', 'publishing_limit', 'catalog_audio']),
+  id: z.enum([
+    'permissions',
+    'page',
+    'instagram',
+    'publishing_limit',
+    'catalog_audio',
+    'account',
+    'token',
+    'quota',
+    'cost',
+  ]),
   label: z.string(),
   ok: z.boolean(),
   detail: z.string(),
@@ -303,3 +385,50 @@ export const publicationListResponseSchema = z.object({
   publications: z.array(publicationSchema),
 });
 export type PublicationListResponse = z.infer<typeof publicationListResponseSchema>;
+
+// --- The company's own YouTube, LinkedIn and X apps (issue #46, part C) -------------------
+
+/** The client id and secret of the company's own app, checked before they are kept. */
+export const saveOwnAppBodySchema = z
+  .object({
+    clientId: z
+      .string()
+      .trim()
+      .regex(/^[\x21-\x7e]{4,200}$/, 'the client id is 4 to 200 characters, no spaces'),
+    /** Google desktop clients may leave it out (Google calls it optional for them). */
+    clientSecret: z
+      .string()
+      .trim()
+      .regex(/^[\x21-\x7e]{8,256}$/, 'the client secret is 8 to 256 characters, no spaces')
+      .optional(),
+    by: actor,
+  })
+  .strict();
+export type SaveOwnAppBody = z.input<typeof saveOwnAppBodySchema>;
+
+export const saveOwnAppResponseSchema = z.object({
+  /** What the platform's answer showed, in a sentence. */
+  checked: z.string(),
+  connections: connectionsResponseSchema,
+});
+export type SaveOwnAppResponse = z.infer<typeof saveOwnAppResponseSchema>;
+
+/**
+ * X's pay-per-use prices, as X's pricing page says them (checked 2026-12-23,
+ * https://docs.x.com/x-api/getting-started/pricing): "Post: Create | $0.015 per request" and
+ * "Post: Create (with URL) | $0.200 per request". "Prices are subject to change."
+ */
+export const X_POST_PRICES = {
+  postUsd: 0.015,
+  postWithUrlUsd: 0.2,
+  source: 'https://docs.x.com/x-api/getting-started/pricing',
+  checked: '2026-12-23',
+} as const;
+
+/** What one X post (or thread) costs at those prices: each part is a post. */
+export function xPostCost(parts: readonly string[]): { usd: number; withUrl: number } {
+  const withUrl = parts.filter((p) => /https?:\/\/|\bwww\./i.test(p)).length;
+  const usd =
+    (parts.length - withUrl) * X_POST_PRICES.postUsd + withUrl * X_POST_PRICES.postWithUrlUsd;
+  return { usd: Math.round(usd * 1000) / 1000, withUrl };
+}

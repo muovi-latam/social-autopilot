@@ -34,9 +34,12 @@ import { redactingLog } from './publishing/redact.js';
 import type { SignedFile } from './publishing/setup.js';
 import {
   adoptKeychainMetaApp,
+  adoptKeychainOwnApps,
+  createRenderFileReader,
   createSignedMediaOpener,
   publishingSetupFromConfig,
 } from './publishing/setup.js';
+import { createAppHttp } from './publishing/apps/http.js';
 import type { Renderer } from './renders/renderer.js';
 import { createRenderer } from './renders/renderer.js';
 import type { PlatformLimits } from './drafts/platformLimits.js';
@@ -171,7 +174,7 @@ export interface RuntimeOptions {
   mediaStore?: MediaStore;
   /** Replaces the ffmpeg call of video renders (tests). */
   runFfmpeg?: (args: readonly string[]) => Promise<void>;
-  /** Replaces the network for Graph API calls (tests). */
+  /** Replaces the network for Graph API calls and the own YouTube, LinkedIn and X apps (tests). */
   graphFetch?: typeof fetch;
   /** Replaces waiting between status checks of a video being processed (tests). */
   sleep?: (ms: number) => Promise<void>;
@@ -259,6 +262,9 @@ export async function createRuntime(
     options.keychainKeys ? { keychainKeys: options.keychainKeys } : {},
   );
   await adoptKeychainMetaApp(publishingSetup, options.secrets);
+  await adoptKeychainOwnApps(publishingSetup, options.secrets);
+  // The own YouTube, LinkedIn and X apps share the test's fake network with Meta.
+  const appHttp = createAppHttp(options.graphFetch ? { fetch: options.graphFetch } : {});
   const graph = createGraphClient({
     version: config.META_GRAPH_VERSION,
     ...(options.graphFetch ? { fetch: options.graphFetch } : {}),
@@ -272,6 +278,7 @@ export async function createRuntime(
     secrets: options.secrets ?? null,
     publishingEnabled: config.PUBLISHING_ENABLED,
     disabledPlatforms: config.PUBLISHING_DISABLED_PLATFORMS,
+    http: appHttp,
     log: publishLog,
     ...(options.now ? { now: options.now } : {}),
   });
@@ -286,6 +293,13 @@ export async function createRuntime(
     connections,
     graph,
     media: publishingSetup.media,
+    http: appHttp,
+    readFile: createRenderFileReader({ db, store: mediaStore }),
+    youtube: {
+      privacyStatus: config.YOUTUBE_PRIVACY_STATUS,
+      madeForKids: config.YOUTUBE_MADE_FOR_KIDS ?? null,
+    },
+    linkedinVersion: config.LINKEDIN_API_VERSION,
     log: publishLog,
     ...(options.now ? { now: options.now } : {}),
     ...(options.sleep ? { sleep: options.sleep } : {}),

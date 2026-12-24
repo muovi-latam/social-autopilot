@@ -377,11 +377,11 @@ export function OwnMetaApp({
           {credential ? (
             <div className={needsReconnect ? warn : ok}>
               <p>
-                Connected to <strong>{credential.account.pageName}</strong>
-                {credential.account.igUsername && (
+                Connected to <strong>{credential.account?.pageName}</strong>
+                {credential.account?.igUsername && (
                   <>
                     {' '}
-                    and <strong>@{credential.account.igUsername}</strong>
+                    and <strong>@{credential.account?.igUsername}</strong>
                   </>
                 )}
                 .

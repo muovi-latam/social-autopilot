@@ -13,13 +13,16 @@ import type {
   SaveMetaAppResponse,
 } from '@social-autopilot/core';
 import {
-  API_PLATFORMS,
   CONNECTIONS_ISSUE_URL,
   EXPIRY_WARNING_DAYS,
+  META_PLATFORMS,
+  OWN_APP_PROVIDERS,
   hasApiMode,
+  isMetaPlatform,
+  ownAppProviderOf,
 } from '@social-autopilot/core';
 import type { Database } from '../db/types.js';
-import type { CredentialRow } from '../store/index.js';
+import type { AppCredentialRow, CredentialRow } from '../store/index.js';
 import {
   StoreError,
   authorizeOauthSession,
@@ -41,6 +44,8 @@ import {
 } from '../store/index.js';
 import type { SecretStore, UnavailableStore } from '../secrets/store.js';
 import { isUnavailable } from '../secrets/store.js';
+import type { AppHttp } from './apps/http.js';
+import { createAppHttp } from './apps/http.js';
 import { readCatalogSong, searchCatalogSongs } from './meta/audio.js';
 import type { GraphClient } from './meta/graph.js';
 import { GraphError } from './meta/graph.js';
@@ -61,6 +66,8 @@ import {
   sha256Hex,
 } from './meta/oauth.js';
 import { describeError, redactValues } from './redact.js';
+import type { OwnApps, OwnAppsConfig } from './ownApps.js';
+import { createOwnApps, emptyOwnApps } from './ownApps.js';
 import type { TokenCipher } from './tokenCrypto.js';
 import {
   TokenDecryptError,
@@ -92,6 +99,12 @@ export interface PublishingSetup {
   redirectUri?: string | null;
   /** Where META_APP_ID and META_APP_SECRET came from; the environment cannot be changed here. */
   metaAppSource?: 'environment' | 'keychain' | null;
+  /**
+   * The company's own YouTube, LinkedIn and X apps (issue #46, part C): client ids, secrets and
+   * redirect addresses, updated in place when the Connections page saves one. Their needs are
+   * their own (ownApps.ts): `missing` above is the Meta connection's only.
+   */
+  ownApps?: OwnAppsConfig;
 }
 
 export const META_APP_NAMES = ['META_APP_ID', 'META_APP_SECRET'] as const;
@@ -109,6 +122,8 @@ export interface ConnectionsDeps {
   secrets?: SecretStore | UnavailableStore | null;
   publishingEnabled: boolean;
   disabledPlatforms: readonly Platform[];
+  /** The HTTP client of the own YouTube, LinkedIn and X apps (a fake one in tests). */
+  http?: AppHttp;
   log?: (message: string) => void;
   now?: () => Date;
 }
@@ -127,7 +142,7 @@ export function platformHealth(
   credential: CredentialRow | null,
   now: Date,
 ): PlatformHealth {
-  if (!hasApiMode(platform) || !credential) {
+  if (!isMetaPlatform(platform) || !credential) {
     return { health: 'not_connected', warnings: [], missingScopes: [] };
   }
   const warnings: string[] = [];
@@ -276,6 +291,8 @@ export interface Connections {
   /** debug_token on the brand's credentials; logs the expiry and revocation warnings. */
   checkHealth(): Promise<ConnectionsResponse>;
   disconnect(by: string): Promise<ConnectionsResponse>;
+  /** The company's own YouTube, LinkedIn and X apps (issue #46, part C). */
+  apps: OwnApps;
   /** The decrypted token and health of a platform's credential, for publishing. */
   credentialFor(platform: Platform): Promise<
     | {
@@ -298,6 +315,17 @@ export function createConnections(deps: ConnectionsDeps): Connections {
   const { db, brandId, setup, graph } = deps;
   const now = deps.now ?? (() => new Date());
   const log = deps.log ?? (() => undefined);
+  setup.ownApps ??= emptyOwnApps();
+  const apps = createOwnApps({
+    db,
+    brandId,
+    cipher: setup.cipher,
+    apps: setup.ownApps,
+    http: deps.http ?? createAppHttp(),
+    secrets: deps.secrets ?? null,
+    log,
+    now,
+  });
 
   const requireApiSetup = () => {
     if (!setup.cipher || !setup.meta) {
@@ -381,14 +409,52 @@ export function createConnections(deps: ConnectionsDeps): Connections {
   }
 
   async function view(): Promise<ConnectionsResponse> {
-    const [rows, credential, pause] = await Promise.all([
+    const [rows, credential, pause, ...appCredentials] = await Promise.all([
       listConnections(db, brandId),
       getCredential(db, brandId, 'meta'),
       getBrandPause(db, brandId),
+      ...OWN_APP_PROVIDERS.map((p) => apps.credential(p)),
     ]);
     const at = now();
     const connections: Connection[] = rows.map((row) => {
-      const cred = hasApiMode(row.platform) && row.credentialId ? credential : null;
+      const provider = ownAppProviderOf(row.platform);
+      if (provider) {
+        const own = row.credentialId
+          ? ((appCredentials[OWN_APP_PROVIDERS.indexOf(provider)] ??
+              null) as AppCredentialRow | null)
+          : null;
+        const h = apps.health(provider, own);
+        return {
+          platform: row.platform,
+          mode: row.mode,
+          apiAvailable: true,
+          paused: row.pausedAt !== null,
+          pausedBy: row.pausedBy,
+          health: h.health,
+          warnings: h.warnings,
+          credential: own
+            ? {
+                provider: own.provider,
+                method: own.method,
+                status: own.status,
+                account: null,
+                profile: own.profile,
+                refreshable: own.refreshTokenCiphertext !== null,
+                scopes: own.scopes,
+                missingScopes: h.missingScopes,
+                expiresAt: own.expiresAt?.toISOString() ?? null,
+                dataAccessExpiresAt: null,
+                lastCheckedAt: own.lastCheckedAt?.toISOString() ?? null,
+                lastSuccessAt: own.lastSuccessAt?.toISOString() ?? null,
+                lastError: own.lastError,
+                connectedBy: own.connectedBy,
+                connectedAt: own.connectedAt.toISOString(),
+                catalogAudio: { available: false, expiresAt: null, reason: null },
+              }
+            : null,
+        };
+      }
+      const cred = isMetaPlatform(row.platform) && row.credentialId ? credential : null;
       const health = platformHealth(row.platform, cred, at);
       return {
         platform: row.platform,
@@ -404,6 +470,8 @@ export function createConnections(deps: ConnectionsDeps): Connections {
               method: cred.method,
               status: cred.status,
               account: cred.account,
+              profile: null,
+              refreshable: false,
               scopes: cred.scopes,
               missingScopes: health.missingScopes,
               expiresAt: cred.expiresAt?.toISOString() ?? null,
@@ -436,6 +504,7 @@ export function createConnections(deps: ConnectionsDeps): Connections {
         localRedirect: isLocalRedirect(setup.redirectUri ?? setup.meta?.redirectUri),
       },
       connections,
+      ownApps: apps.setupView(),
       issueUrl: CONNECTIONS_ISSUE_URL,
     };
   }
@@ -482,7 +551,7 @@ export function createConnections(deps: ConnectionsDeps): Connections {
     await saveCredential(db, {
       brandId,
       provider: 'meta',
-      platforms: API_PLATFORMS,
+      platforms: META_PLATFORMS,
       method,
       keyId: sealed.keyId,
       ciphertext: sealed.ciphertext,
@@ -520,9 +589,28 @@ export function createConnections(deps: ConnectionsDeps): Connections {
 
   return {
     view,
+    apps,
 
     async setMode(platform, mode, by) {
-      if (mode === 'api') {
+      const provider = ownAppProviderOf(platform);
+      if (mode === 'api' && provider) {
+        const gaps = apps.missing(provider);
+        if (gaps.length > 0) {
+          throw new StoreError(
+            'conflict',
+            `API publishing on ${platform} needs ${gaps.join(', ')}`,
+          );
+        }
+        const own = await apps.credential(provider);
+        if (!own) throw new StoreError('conflict', `connect ${platform} first`);
+        const h = apps.health(provider, own);
+        if (h.health !== 'healthy' && h.health !== 'expiring') {
+          throw new StoreError(
+            'conflict',
+            `the ${platform} connection is not healthy (${h.warnings.join('; ')}); reconnect first`,
+          );
+        }
+      } else if (mode === 'api') {
         if (!hasApiMode(platform)) {
           throw new StoreError(
             'invalid',
@@ -587,7 +675,7 @@ export function createConnections(deps: ConnectionsDeps): Connections {
       if (!state)
         throw new StoreError('invalid', 'the login came back without its state; start again');
       const session = await findOauthSessionByState(db, sha256Hex(state));
-      if (!session || session.brandId !== brandId) {
+      if (!session || session.brandId !== brandId || session.provider !== 'meta') {
         throw new StoreError(
           'invalid',
           'the login state does not match any login started here; start again',
@@ -908,64 +996,8 @@ export function createConnections(deps: ConnectionsDeps): Connections {
     },
 
     async checkHealth() {
-      const credential = await getCredential(db, brandId, 'meta');
-      if (!credential) return view();
-      if (!setup.cipher || !setup.meta) {
-        log(`connections: health check skipped, missing ${setup.missing.join(', ')}`);
-        return view();
-      }
-      let token: string;
-      try {
-        token = setup.cipher.open(
-          { keyId: credential.keyId, ciphertext: credential.ciphertext },
-          credentialContext(brandId, 'meta'),
-        );
-      } catch (error) {
-        await updateCredentialHealth(db, credential.id, {
-          status: 'error',
-          checked: true,
-          lastError: describeError(error),
-        });
-        log(`connections: WARNING the Meta token cannot be decrypted: ${describeError(error)}`);
-        return view();
-      }
-      try {
-        const info = await debugToken(graph, setup.meta, token);
-        const at = now();
-        const expired = info.expiresAt !== null && info.expiresAt.getTime() <= at.getTime();
-        await updateCredentialHealth(db, credential.id, {
-          status: info.isValid ? 'valid' : expired ? 'expired' : 'revoked',
-          scopes: info.scopes,
-          expiresAt: info.expiresAt,
-          dataAccessExpiresAt: info.dataAccessExpiresAt,
-          checked: true,
-          success: info.isValid,
-          lastError: info.isValid
-            ? null
-            : redactValues(info.error ?? 'Meta says the token is not valid', [token]),
-        });
-      } catch (error) {
-        // The check itself failed (network, Meta down): the facts stay as they were.
-        await updateCredentialHealth(db, credential.id, {
-          status: credential.status,
-          checked: true,
-          lastError: `health check failed: ${redactValues(describeError(error), [token])}`,
-        });
-      }
-      if (credential.userTokenCiphertext) {
-        const { userToken } = openCredential(credential, setup.cipher);
-        const userInfo = userToken
-          ? await debugToken(graph, setup.meta, userToken).catch(() => undefined)
-          : null;
-        // A user token Meta refuses (or that cannot be read) is useless: drop it. A failed
-        // check (undefined) changes nothing.
-        if (userInfo === null || (userInfo && !userInfo.isValid)) {
-          await dropUserToken(db, credential.id);
-          log(
-            'connections: WARNING the Facebook login for catalog songs is no longer valid; connect again to use them',
-          );
-        }
-      }
+      await checkMetaHealth();
+      await apps.checkHealth();
       const result = await view();
       for (const connection of result.connections) {
         if (connection.credential && connection.warnings.length > 0) {
@@ -976,45 +1008,120 @@ export function createConnections(deps: ConnectionsDeps): Connections {
     },
 
     async disconnect(by) {
-      await deleteCredential(db, { brandId, provider: 'meta', platforms: API_PLATFORMS, by });
+      await deleteCredential(db, { brandId, provider: 'meta', platforms: META_PLATFORMS, by });
       log(`connections: Meta disconnected by ${by}; Instagram and Facebook are manual again`);
       return view();
     },
 
     async credentialFor(platform) {
-      if (!hasApiMode(platform)) return { ok: false, reason: `${platform} has no API mode yet` };
-      if (!setup.cipher) return { ok: false, reason: 'TOKEN_ENCRYPTION_KEY is not set' };
-      const [credential, rows] = await Promise.all([
-        getCredential(db, brandId, 'meta'),
-        listConnections(db, brandId),
-      ]);
-      const row = rows.find((r) => r.platform === platform);
-      if (!credential || !row?.credentialId)
-        return { ok: false, reason: `${platform} is not connected` };
-      const health = platformHealth(platform, credential, now());
-      if (health.health === 'unhealthy' || health.health === 'not_connected') {
-        return {
-          ok: false,
-          reason: `the ${platform} connection is not healthy: ${health.warnings.join('; ')}`,
-        };
-      }
-      try {
-        const { token, userToken } = openCredential(credential, setup.cipher);
-        const songs = catalogAudioState(credential, now());
-        return {
-          ok: true,
-          credential,
-          token,
-          userToken: songs.available ? userToken : null,
-          health,
-        };
-      } catch (error) {
-        return { ok: false, reason: describeError(error) };
-      }
+      if (!isMetaPlatform(platform))
+        return { ok: false, reason: `${platform} is not a Meta platform` };
+      return metaCredentialFor(platform);
     },
 
     async markRevoked(credentialId, reason) {
       await updateCredentialHealth(db, credentialId, { status: 'revoked', lastError: reason });
     },
   };
+
+  async function checkMetaHealth(): Promise<void> {
+    const credential = await getCredential(db, brandId, 'meta');
+    if (!credential) return;
+    if (!setup.cipher || !setup.meta) {
+      log(`connections: health check skipped, missing ${setup.missing.join(', ')}`);
+      return;
+    }
+    let token: string;
+    try {
+      token = setup.cipher.open(
+        { keyId: credential.keyId, ciphertext: credential.ciphertext },
+        credentialContext(brandId, 'meta'),
+      );
+    } catch (error) {
+      await updateCredentialHealth(db, credential.id, {
+        status: 'error',
+        checked: true,
+        lastError: describeError(error),
+      });
+      log(`connections: WARNING the Meta token cannot be decrypted: ${describeError(error)}`);
+      return;
+    }
+    try {
+      const info = await debugToken(graph, setup.meta, token);
+      const at = now();
+      const expired = info.expiresAt !== null && info.expiresAt.getTime() <= at.getTime();
+      await updateCredentialHealth(db, credential.id, {
+        status: info.isValid ? 'valid' : expired ? 'expired' : 'revoked',
+        scopes: info.scopes,
+        expiresAt: info.expiresAt,
+        dataAccessExpiresAt: info.dataAccessExpiresAt,
+        checked: true,
+        success: info.isValid,
+        lastError: info.isValid
+          ? null
+          : redactValues(info.error ?? 'Meta says the token is not valid', [token]),
+      });
+    } catch (error) {
+      // The check itself failed (network, Meta down): the facts stay as they were.
+      await updateCredentialHealth(db, credential.id, {
+        status: credential.status,
+        checked: true,
+        lastError: `health check failed: ${redactValues(describeError(error), [token])}`,
+      });
+    }
+    if (credential.userTokenCiphertext) {
+      const { userToken } = openCredential(credential, setup.cipher);
+      const userInfo = userToken
+        ? await debugToken(graph, setup.meta, userToken).catch(() => undefined)
+        : null;
+      // A user token Meta refuses (or that cannot be read) is useless: drop it. A failed
+      // check (undefined) changes nothing.
+      if (userInfo === null || (userInfo && !userInfo.isValid)) {
+        await dropUserToken(db, credential.id);
+        log(
+          'connections: WARNING the Facebook login for catalog songs is no longer valid; connect again to use them',
+        );
+      }
+    }
+  }
+
+  async function metaCredentialFor(platform: Platform): Promise<
+    | {
+        ok: true;
+        credential: CredentialRow;
+        token: string;
+        userToken: string | null;
+        health: PlatformHealth;
+      }
+    | { ok: false; reason: string }
+  > {
+    if (!setup.cipher) return { ok: false, reason: 'TOKEN_ENCRYPTION_KEY is not set' };
+    const [credential, rows] = await Promise.all([
+      getCredential(db, brandId, 'meta'),
+      listConnections(db, brandId),
+    ]);
+    const row = rows.find((r) => r.platform === platform);
+    if (!credential || !row?.credentialId)
+      return { ok: false, reason: `${platform} is not connected` };
+    const health = platformHealth(platform, credential, now());
+    if (health.health === 'unhealthy' || health.health === 'not_connected') {
+      return {
+        ok: false,
+        reason: `the ${platform} connection is not healthy: ${health.warnings.join('; ')}`,
+      };
+    }
+    try {
+      const { token, userToken } = openCredential(credential, setup.cipher);
+      const songs = catalogAudioState(credential, now());
+      return {
+        ok: true,
+        credential,
+        token,
+        userToken: songs.available ? userToken : null,
+        health,
+      };
+    } catch (error) {
+      return { ok: false, reason: describeError(error) };
+    }
+  }
 }

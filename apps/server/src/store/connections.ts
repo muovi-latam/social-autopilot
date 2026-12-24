@@ -4,10 +4,16 @@ import type {
   CredentialMethod,
   CredentialProvider,
   CredentialStatus,
+  OwnAppProvider,
   Platform,
+  ProfileAccount,
   PublishMode,
 } from '@social-autopilot/core';
-import { connectedAccountSchema, platformSchema } from '@social-autopilot/core';
+import {
+  connectedAccountSchema,
+  platformSchema,
+  profileAccountSchema,
+} from '@social-autopilot/core';
 import type { Database, PlatformCredentialsTable } from '../db/types.js';
 import { StoreError } from './errors.js';
 
@@ -27,14 +33,13 @@ export interface ConnectionRow {
   pausedBy: string | null;
 }
 
-export interface CredentialRow {
+/** What every stored credential has, whatever its provider. */
+interface CredentialBase {
   id: string;
   brandId: string;
-  provider: CredentialProvider;
   method: CredentialMethod;
   keyId: string;
   ciphertext: string;
-  account: ConnectedAccount;
   scopes: string[];
   status: CredentialStatus;
   expiresAt: Date | null;
@@ -44,19 +49,36 @@ export interface CredentialRow {
   lastError: string | null;
   connectedBy: string;
   connectedAt: Date;
+}
+
+/** The Meta credential (Instagram and the Facebook Page). */
+export interface CredentialRow extends CredentialBase {
+  provider: 'meta';
+  account: ConnectedAccount;
   /** The login's long-lived user token, encrypted with `keyId` (migration 0012); null if none. */
   userTokenCiphertext: string | null;
   userTokenExpiresAt: Date | null;
 }
 
-const toCredential = (row: Selectable<PlatformCredentialsTable>): CredentialRow => ({
+/**
+ * An own app's credential (issue #46, part C): `ciphertext` is the access token, and the
+ * refresh token, when the platform gave one, is sealed with the same key (migration 0013).
+ */
+export interface AppCredentialRow extends CredentialBase {
+  provider: OwnAppProvider;
+  profile: ProfileAccount;
+  refreshTokenCiphertext: string | null;
+  refreshTokenExpiresAt: Date | null;
+}
+
+export type AnyCredentialRow = CredentialRow | AppCredentialRow;
+
+const baseOf = (row: Selectable<PlatformCredentialsTable>) => ({
   id: row.id,
   brandId: row.brand_id,
-  provider: row.provider,
   method: row.method,
   keyId: row.token_key_id,
   ciphertext: row.token_ciphertext,
-  account: connectedAccountSchema.parse(row.account),
   scopes: row.scopes,
   status: row.status,
   expiresAt: row.expires_at,
@@ -66,9 +88,26 @@ const toCredential = (row: Selectable<PlatformCredentialsTable>): CredentialRow 
   lastError: row.last_error,
   connectedBy: row.connected_by,
   connectedAt: row.connected_at,
+});
+
+const toCredential = (row: Selectable<PlatformCredentialsTable>): CredentialRow => ({
+  ...baseOf(row),
+  provider: 'meta',
+  account: connectedAccountSchema.parse(row.account),
   userTokenCiphertext: row.user_token_ciphertext,
   userTokenExpiresAt: row.user_token_expires_at,
 });
+
+const toAppCredential = (row: Selectable<PlatformCredentialsTable>): AppCredentialRow => ({
+  ...baseOf(row),
+  provider: row.provider as OwnAppProvider,
+  profile: profileAccountSchema.parse(row.account),
+  refreshTokenCiphertext: row.refresh_token_ciphertext,
+  refreshTokenExpiresAt: row.refresh_token_expires_at,
+});
+
+const toAnyCredential = (row: Selectable<PlatformCredentialsTable>): AnyCredentialRow =>
+  row.provider === 'meta' ? toCredential(row) : toAppCredential(row);
 
 /** Every platform with its mode and pause; a platform never set up is manual and not paused. */
 export async function listConnections(db: Db, brandId: string): Promise<ConnectionRow[]> {
@@ -183,7 +222,7 @@ export async function setBrandPause(
 export async function getCredential(
   db: Db,
   brandId: string,
-  provider: CredentialProvider,
+  provider: 'meta',
 ): Promise<CredentialRow | null> {
   const row = await db
     .selectFrom('platform_credentials')
@@ -194,13 +233,30 @@ export async function getCredential(
   return row ? toCredential(row) : null;
 }
 
-export async function listCredentials(db: Db): Promise<CredentialRow[]> {
-  const rows = await db
+/** A brand's credential for one of its own apps (issue #46, part C). */
+export async function getAppCredential(
+  db: Db,
+  brandId: string,
+  provider: OwnAppProvider,
+): Promise<AppCredentialRow | null> {
+  const row = await db
     .selectFrom('platform_credentials')
     .selectAll()
-    .orderBy('connected_at')
-    .execute();
-  return rows.map(toCredential);
+    .where('brand_id', '=', brandId)
+    .where('provider', '=', provider)
+    .executeTakeFirst();
+  return row ? toAppCredential(row) : null;
+}
+
+/** Every stored credential, of every brand; only one provider's when `provider` is given. */
+export async function listCredentials(
+  db: Db,
+  provider?: CredentialProvider,
+): Promise<AnyCredentialRow[]> {
+  let query = db.selectFrom('platform_credentials').selectAll().orderBy('connected_at');
+  if (provider) query = query.where('provider', '=', provider);
+  const rows = await query.execute();
+  return rows.map(toAnyCredential);
 }
 
 /**
@@ -216,15 +272,18 @@ export async function saveCredential(
     method: CredentialMethod;
     keyId: string;
     ciphertext: string;
-    account: ConnectedAccount;
+    /** The Meta Page and Instagram account, or the account an own app connected. */
+    account: ConnectedAccount | ProfileAccount;
     scopes: string[];
     expiresAt: Date | null;
     dataAccessExpiresAt: Date | null;
     /** The login's user token, sealed with the same key; null for a pasted Page token. */
     userToken?: { ciphertext: string; expiresAt: Date | null } | null;
+    /** An own app's refresh token, sealed with the same key (migration 0013). */
+    refreshToken?: { ciphertext: string; expiresAt: Date | null } | null;
     by: string;
   },
-): Promise<CredentialRow> {
+): Promise<AnyCredentialRow> {
   return db.transaction().execute(async (trx) => {
     const now = new Date();
     const values = {
@@ -238,6 +297,10 @@ export async function saveCredential(
       data_access_expires_at: input.dataAccessExpiresAt,
       user_token_ciphertext: input.userToken?.ciphertext ?? null,
       user_token_expires_at: input.userToken?.ciphertext ? input.userToken.expiresAt : null,
+      refresh_token_ciphertext: input.refreshToken?.ciphertext ?? null,
+      refresh_token_expires_at: input.refreshToken?.ciphertext
+        ? input.refreshToken.expiresAt
+        : null,
       last_checked_at: now,
       last_success_at: now,
       last_error: null,
@@ -260,8 +323,49 @@ export async function saveCredential(
         .where('platform', '=', platform)
         .execute();
     }
-    return toCredential(row);
+    return toAnyCredential(row);
   });
+}
+
+/**
+ * A renewed access token (and the refresh token, when the platform sent a new one), sealed by
+ * the caller with the key the row already uses. Only the row with that key is updated, so a
+ * rotation running at the same moment is never overwritten with the old key.
+ */
+export async function replaceAppTokens(
+  db: Db,
+  input: {
+    id: string;
+    keyId: string;
+    ciphertext: string;
+    expiresAt: Date | null;
+    scopes?: string[];
+    refreshToken?: { ciphertext: string; expiresAt: Date | null } | null;
+  },
+): Promise<boolean> {
+  const now = new Date();
+  const result = await db
+    .updateTable('platform_credentials')
+    .set({
+      token_ciphertext: input.ciphertext,
+      expires_at: input.expiresAt,
+      status: 'valid',
+      last_checked_at: now,
+      last_success_at: now,
+      last_error: null,
+      ...(input.scopes ? { scopes: input.scopes } : {}),
+      ...(input.refreshToken
+        ? {
+            refresh_token_ciphertext: input.refreshToken.ciphertext,
+            refresh_token_expires_at: input.refreshToken.expiresAt,
+          }
+        : {}),
+      updated_at: now,
+    })
+    .where('id', '=', input.id)
+    .where('token_key_id', '=', input.keyId)
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows) === 1;
 }
 
 /**
@@ -276,6 +380,7 @@ export async function replaceCiphertext(
     keyId: string;
     ciphertext: string;
     userTokenCiphertext?: string | null;
+    refreshTokenCiphertext?: string | null;
   },
 ): Promise<boolean> {
   const result = await db
@@ -285,6 +390,9 @@ export async function replaceCiphertext(
       token_ciphertext: input.ciphertext,
       ...(input.userTokenCiphertext !== undefined
         ? { user_token_ciphertext: input.userTokenCiphertext }
+        : {}),
+      ...(input.refreshTokenCiphertext !== undefined
+        ? { refresh_token_ciphertext: input.refreshTokenCiphertext }
         : {}),
       updated_at: new Date(),
     })
@@ -391,6 +499,7 @@ export async function deleteCredential(
 export interface OauthSessionRow {
   id: string;
   brandId: string;
+  provider: CredentialProvider;
   stateHash: string;
   bindingHash: string;
   nonce: string;
@@ -406,6 +515,7 @@ export interface OauthSessionRow {
 const toSession = (row: Selectable<Database['oauth_sessions']>): OauthSessionRow => ({
   id: row.id,
   brandId: row.brand_id,
+  provider: row.provider,
   stateHash: row.state_hash,
   bindingHash: row.binding_hash,
   nonce: row.nonce,
@@ -429,6 +539,8 @@ export async function createOauthSession(
     keyId: string;
     verifierCiphertext: string;
     by: string;
+    /** `meta` unless an own app's login (issue #46, part C). */
+    provider?: CredentialProvider;
   },
 ): Promise<OauthSessionRow> {
   // Expired sessions are removed whenever a new one starts.
@@ -438,7 +550,7 @@ export async function createOauthSession(
     .values({
       id: input.id,
       brand_id: input.brandId,
-      provider: 'meta',
+      provider: input.provider ?? 'meta',
       state_hash: input.stateHash,
       binding_hash: input.bindingHash,
       nonce: input.nonce,
