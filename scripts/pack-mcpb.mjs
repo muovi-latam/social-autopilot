@@ -31,6 +31,10 @@ import { parseArgs } from 'node:util';
 /** The official MCPB CLI, pinned: it validates the manifest and writes the archive. */
 export const MCPB_CLI = '@anthropic-ai/mcpb@2.1.2';
 
+/** The extension's privacy policy: PRIVACY.md on main, as the manifest's privacy_policies. */
+export const PRIVACY_POLICY_URL =
+  'https://github.com/muovi-latam/social-autopilot/blob/main/PRIVACY.md';
+
 /** The systems Claude Desktop runs on, and so the bundles built. */
 export const TARGETS = ['darwin-arm64', 'darwin-x64', 'win32-x64'];
 
@@ -105,6 +109,9 @@ export function buildManifest({ version, platform, tools }) {
     homepage: 'https://github.com/muovi-latam/social-autopilot',
     documentation: 'https://github.com/muovi-latam/social-autopilot#install-in-claude-desktop',
     support: 'https://github.com/muovi-latam/social-autopilot/issues',
+    // Required when the extension connects to external services that process user data
+    // (MANIFEST.md, privacy_policies); the policy names each service and links its own policy.
+    privacy_policies: [PRIVACY_POLICY_URL],
     icon: 'icon.png',
     server: {
       type: 'node',
