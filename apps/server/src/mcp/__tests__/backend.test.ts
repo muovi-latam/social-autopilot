@@ -92,6 +92,45 @@ describe('MCP backend: the running app or the data folder', () => {
     await backend.close();
   }, 60_000);
 
+  it('after create_brand_kit, the next call opens the folder on the new brand', async () => {
+    const env = {
+      DATA_DIR: dataDir,
+      NODE_ENV: 'development',
+      MODELS_CONFIG: resolve(ROOT, 'models.example.yaml'),
+      SOURCES_CONFIG: resolve(ROOT, 'does-not-exist.yaml'),
+      PORT: '3999',
+    };
+    const backend = createBackend({
+      config: localConfig(env).config,
+      reloadConfig: () => localConfig(env).config,
+      env: {},
+      idleMs: 60_000,
+      log: () => undefined,
+    });
+    try {
+      expect(await backend.call('setup_status', {})).toMatchObject({
+        ok: true,
+        data: { brand: { slug: 'example', isExample: true } },
+      });
+      expect(
+        await backend.call('create_brand_kit', {
+          name: 'Lumen Bakery',
+          language: 'es-AR',
+          timeZone: 'UTC',
+        }),
+      ).toMatchObject({ ok: true, data: { slug: 'lumen-bakery', applies: 'next_call' } });
+      const status = await backend.call('setup_status', {});
+      expect(status).toMatchObject({
+        ok: true,
+        data: { brand: { slug: 'lumen-bakery', source: 'data_folder' } },
+      });
+      const missing = (status as { data: { brand: { missing: string[] } } }).data.brand.missing;
+      expect(missing).toHaveLength(3);
+    } finally {
+      await backend.close();
+    }
+  }, 60_000);
+
   it('starts the dashboard for a tool that sends a person there, then sends every call to it', async () => {
     const seen: string[] = [];
     let starts = 0;

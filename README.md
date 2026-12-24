@@ -38,7 +38,7 @@ npm install && npm start
 
 `npm start` builds the app and runs `social-autopilot start`, one program with the API, the worker (the schedules) and the web app. Open http://127.0.0.1:3000; it listens on this computer only. Stop it with Ctrl+C. Once built, `npx social-autopilot start` starts it without building again.
 
-Without your own `models.yaml`, `sources.yaml` and brand kit it runs on the committed examples (the fictional Acme Plumbing brand), and the AI steps stay off until their keys are set (see [Configuration](#configuration)); settings are read from the environment and from a `.env` file at the repository root.
+Without your own `models.yaml`, `sources.yaml` and brand kit it runs on the committed examples (the fictional Acme Plumbing brand), and the AI steps stay off until their keys are set (see [Configuration](#configuration)); settings are read from the environment and from a `.env` file at the repository root. To start your own brand, see [Your brand kit](#your-brand-kit).
 
 **Videos** are rendered with the ffmpeg that `npm install` downloads for macOS (Apple silicon and Intel), Windows x64 and Linux x64 ([ffmpeg-static](https://github.com/eugeneware/ffmpeg-static); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). `FFMPEG_PATH` picks another binary; without either, the `ffmpeg` on `PATH` is used.
 
@@ -67,6 +67,16 @@ An environment variable, or a line in `.env`, still works and **wins over the ke
 
 With `DATABASE_URL` set, `social-autopilot start` uses that Postgres server instead of the embedded one; the media library stays in the data folder.
 
+### Your brand kit
+
+The brand kit is what every plan, draft and check reads: `voice.md` (how the brand writes), `audiences.yaml` (who the posts are for, on which platforms, in which language), `rules.yaml` (banned words and claims, disclosures, contact data, topics and names never to mention) and `templates/` (the layouts of images, carousels and videos). Until you have one, the app runs on the fictional example kit, which is never changed.
+
+**From the dashboard.** Open **Set up** and press **Start your brand**: give the brand's name, the language of its posts and its time zone. The app creates a blank kit in the data folder (`brands/<slug>/`), makes it the active brand and starts its worker and API again on it, in a few seconds and on the same address. The kit is a skeleton, not a copy of the example: `voice.md` has headings with TODO markers, `audiences.yaml` one placeholder audience, `rules.yaml` no banned words or claims, and the templates the example's layouts in neutral colours. The **Set up** page shows the brand step as missing, with the list of what is left, until `voice.md` has no TODO marker left, at least one audience is described and at least one banned word or claim is set. Fill the files in with any text editor (the page shows the folder), or ask your assistant to (below).
+
+**Several brands.** Each brand you start gets its own kit and its own data (topics, posts, library) in the same data folder. With more than one, the header shows a **Brand** switch: choosing another brand starts the app's worker and API again on it (a few seconds; the page reloads on it). Nothing is deleted when you switch.
+
+**Which kit is used.** `BRAND_KIT_DIR`, when set, always wins: a folder of your own (for example a copy of `brands/example` kept in git), and the header's switch is off. Without it, the data folder's active brand (`settings.json` in the data folder: the active slug, and each brand's name and time zone) is used, with its name and time zone unless `BRAND_NAME` and `PLAN_TIMEZONE` are set. Without either, the example (in development).
+
 ## Use it from Claude
 
 Your own assistant can do the planning and writing: Claude Desktop, or any app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). `social-autopilot mcp` is an MCP server on stdin/stdout. The assistant reads your brand kit and sources, adds research it did itself, proposes the week's topics and writes the drafts; every draft goes through the same checks, render and review as the app's own drafts. **It cannot approve, schedule or publish anything, or change how you publish**: it gives you a link, and you approve in the dashboard. When the assistant writes the text, no AI key is needed and nothing is paid.
@@ -77,9 +87,11 @@ No terminal, no Node.js install and no Docker: the extension runs on the Node.js
 
 1. From the [latest release](https://github.com/muovi-latam/social-autopilot/releases/latest), download the `.mcpb` file for your computer: `darwin-arm64` for a Mac with Apple silicon (M1 and later), `darwin-x64` for an Intel Mac, `win32-x64` for Windows.
 2. Open the file with Claude Desktop (double-click it): Claude Desktop shows an install dialog; confirm it.
-3. In the extension's settings, everything is optional: a **data folder** (empty: the system's folder for app data, as for `start`), a **brand kit folder** (empty: the example kit), and an Anthropic or Gemini key only if you want the app to draft or check on its own. Keys entered there are kept in the system keychain by Claude Desktop.
+3. In the extension's settings, everything is optional: a **data folder** (empty: the system's folder for app data, as for `start`), a **brand kit folder** (empty: your brand is started in the data folder, see below), and an Anthropic or Gemini key only if you want the app to draft or check on its own. Keys entered there are kept in the system keychain by Claude Desktop.
 
-Then ask Claude to "check the social-autopilot setup". The extension updates itself when a new release is out. A listing in Claude's extension directory comes later.
+Then ask Claude to "check the social-autopilot setup".
+
+**Set up your brand from your website.** Ask Claude: "set up my brand in social-autopilot from my website, https://…". With no terminal and no folder to copy, Claude calls `create_brand_kit` (the brand's name, the language of its posts, its time zone): a blank kit in the data folder, made the active brand, which the next call already uses. It then reads your website, asks you what it cannot find there (who the posts are for, words and promises you never use, competitors never to name) and writes `voice.md`, `audiences.yaml` and `rules.yaml` with `update_brand_kit`, each checked before it is written. `setup_status` keeps the brand step as missing, and lists what is left, until the kit is filled in. Claude never copies the example's text, and never writes the example or anything outside the kit's folder. The same kit shows in the dashboard's **Set up** page (see [Your brand kit](#your-brand-kit)). The extension updates itself when a new release is out. A listing in Claude's extension directory comes later.
 
 When a tool sends you to the dashboard (topics to approve, a post to approve, a draft's preview), the extension starts it itself, on `http://127.0.0.1:3000` (another free port if 3000 is taken), and keeps it while Claude Desktop is open; the link the tool returns has the right address. The sources the assistant adds go to `sources.yaml` in the data folder, so they survive updates. To build the bundles yourself: `npm run pack:mcpb` makes the one for the computer it runs on, in `build/mcpb/` (see [Scripts](#scripts)).
 
@@ -106,8 +118,9 @@ Quit Claude Desktop completely and open it again; the tools show under the conne
 
 | Tool | What it does |
 |---|---|
-| `setup_status` | The brand kit, which AI keys are set (names only), sources, platforms and their mode, photos, the first week, and what to do next. The **Set up** page of the dashboard shows the same |
-| `get_brand_kit` / `update_brand_kit` | Read the brand kit's files / write `voice.md`, `rules.yaml`, `audiences.yaml` or `templates/<id>.json`, checked as the app loads them: a file with problems is not written and the problems come back. Never outside the kit's folder; not the committed example |
+| `setup_status` | The brand kit (and `brand.missing`: what it still lacks), which AI keys are set (names only), sources, platforms and their mode, photos, the first week, and what to do next. The **Set up** page of the dashboard shows the same |
+| `create_brand_kit` | Start a brand kit of your own: a blank skeleton in the data folder (`brands/<slug>/`, from the name, language and time zone), made the active brand. Refuses an unsafe or reserved slug and a kit that exists |
+| `get_brand_kit` / `update_brand_kit` | Read the active brand kit's files / write `voice.md`, `rules.yaml`, `audiences.yaml` or `templates/<id>.json`, checked as the app loads them: a file with problems is not written and the problems come back. Never outside the kit's folder; never the committed example |
 | `list_sources` / `add_source` / `test_source` | The brand's sources and their last runs / add one to `sources.yaml` (checked; secrets stay in the environment) / the newest items a source would read now, storing nothing |
 | `add_note` | A team note (news from the business) |
 | `add_signals` | Research the assistant did itself (`competitor`, `news`, `trend`, `other`), each with its address and a label: stored as signals through the same safety layer as the sources (secrets and contact details removed, length caps) |
@@ -361,6 +374,9 @@ The API has **no login yet**: it listens on `127.0.0.1` by default (`HOST`), and
 | `GET /plan/runs?weekStart=` | The week's plan runs, newest first |
 | `POST /notes` / `GET /notes` | Add a team note `{ text, createdBy, observedAt?, kind?, url?, tags? }` / list the latest |
 | `POST /sources/run` | Collect every source now |
+| `GET /brands` | The data folder's brand kits, the active one, and whether the header can switch (not when `BRAND_KIT_DIR` is set) |
+| `POST /brands` | "Start your brand": `{ name, language, timeZone, slug? }`; a blank kit in the data folder, made active; the local app starts again on it |
+| `POST /brands/active` | Switch to another kit of the data folder: `{ slug }`; the local app starts again on it |
 | `GET /setup` | The setup checklist (brand, AI, sources, platforms, photos, first week), as the assistant's `setup_status` |
 | `POST /approval-links/redeem` | `{ token }`: use an approval link once; returns the post and version it opens. 400 for an unknown link, 409 when it was used, expired, its post is published or it is for an older version |
 | `POST /assistant/tools/:name` | The MCP server's tools, for `social-autopilot mcp` while the app runs: needs the `x-social-autopilot-client: mcp` header and a loopback `Host`; none approves, schedules or publishes |
@@ -378,8 +394,8 @@ The API has **no login yet**: it listens on `127.0.0.1` by default (`HOST`), and
 | `MCP_DASHBOARD` | `on-demand` | `social-autopilot mcp` on the embedded database starts the local app (dashboard and worker) in its own process when a tool sends a person to the dashboard and no app is running; `off`: never |
 | `FFMPEG_PATH` | (none) | The ffmpeg binary videos are rendered with; otherwise the bundled one, then `ffmpeg` on `PATH` (the Docker image sets it to the system's ffmpeg) |
 | `NODE_ENV` | `development` | `production` turns off the fallbacks to the example configs |
-| `BRAND_KIT_DIR` | `brands/example` in development; required in production | The brand kit folder; its name is the brand's slug |
-| `BRAND_NAME` | the folder name | The brand's display name |
+| `BRAND_KIT_DIR` | the data folder's active brand kit (local app), else `brands/example` in development; required in production otherwise | The brand kit folder; its name is the brand's slug. When set, it wins over the data folder's brands (see [Your brand kit](#your-brand-kit)) |
+| `BRAND_NAME` | the active brand's name, else the folder name | The brand's display name |
 | `MODELS_CONFIG` | `models.yaml` | Which model serves each step; see `models.example.yaml` |
 | `SOURCES_CONFIG` | `sources.yaml` | Which sources each brand reads and when; see `sources.example.yaml` |
 | `WEEKLY_PLAN_CRON` | `0 9 * * 4` | When the planner runs (it plans next week) |
@@ -392,7 +408,7 @@ The API has **no login yet**: it listens on `127.0.0.1` by default (`HOST`), and
 | `MANUAL_REMINDER_CRON` | `* * * * *` | How often the worker looks for reminders to send (only with the URL) |
 | `APP_URL` | `http://localhost:8080` (`http://127.0.0.1:PORT` with `social-autopilot start`) | The web app's address, for the link in reminders |
 | `REVIEW_LINK_TTL_MINUTES` | `60` | How long an approval link from the assistant's `request_approval` works (1 to 10080) |
-| `PLAN_TIMEZONE` | `UTC` | IANA time zone of the schedules and the brand's time zone on the calendar; weeks still start Monday 00:00 UTC |
+| `PLAN_TIMEZONE` | the active brand's time zone, else `UTC` | IANA time zone of the schedules and the brand's time zone on the calendar; weeks still start Monday 00:00 UTC |
 | `MEDIA_STORE` | `local` | Where library files live: `local` or `s3` |
 | `MEDIA_DIR` | `data/media` (`/data/media` in Docker, a volume; `media/` in the data folder with `social-autopilot start`) | The library's folder when `MEDIA_STORE=local` |
 | `MEDIA_MAX_IMAGE_MB` / `MEDIA_MAX_VIDEO_MB` | `25` / `200` | Upload caps |

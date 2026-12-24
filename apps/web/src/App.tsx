@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { BrandInfo, BudgetStatus } from '@social-autopilot/core';
 import { fetchBrand, fetchBudget } from './api';
 import { ApprovePage } from './ApprovePage';
+import { BrandSwitch } from './BrandSwitch';
 import { BudgetBadge } from './BudgetBadge';
 import { CalendarPage } from './CalendarPage';
 import { ConnectionsPage } from './ConnectionsPage';
@@ -77,6 +78,7 @@ export function App() {
           <div>
             <p className="text-lg font-semibold">{brand?.name ?? 'social-autopilot'}</p>
             <BudgetBadge budget={budget} />
+            <BrandSwitch />
           </div>
           <nav aria-label="Main" className="flex flex-wrap gap-x-4 gap-y-1">
             {link('setup', 'Set up')}

@@ -17,6 +17,9 @@ export const setupStepIdSchema = z.enum([
 ]);
 export type SetupStepId = z.infer<typeof setupStepIdSchema>;
 
+export const kitSourceSchema = z.enum(['example', 'data_folder', 'configured']);
+export type KitSource = z.infer<typeof kitSourceSchema>;
+
 export const setupStepSchema = z.object({
   id: setupStepIdSchema,
   label: z.string(),
@@ -35,8 +38,15 @@ export const setupStatusSchema = z.object({
     name: z.string(),
     slug: z.string(),
     kitDir: z.string(),
-    /** The committed fictional kit (BRAND_KIT_DIR not set). */
+    /** The committed fictional kit (no kit of the person's own yet). */
     isExample: z.boolean(),
+    /** The example, a kit created in the data folder, or the folder BRAND_KIT_DIR names. */
+    source: kitSourceSchema,
+    /**
+     * What is still to be written, for the assistant to ask about: TODO markers in voice.md, no
+     * audience described, no banned words or claims. Empty when the kit is filled in.
+     */
+    missing: z.array(z.string()),
     audiences: z.number().int(),
     templates: z.number().int(),
   }),
@@ -114,3 +124,39 @@ export const redeemApprovalLinkResponseSchema = z.object({
   versionNumber: z.number().int().positive(),
 });
 export type RedeemApprovalLinkResponse = z.infer<typeof redeemApprovalLinkResponseSchema>;
+
+/**
+ * `GET /brands`: the brand kits of the data folder, for the header's brand switch. `canSwitch`
+ * is false when BRAND_KIT_DIR names the kit (it wins) or the app cannot restart itself.
+ */
+export const brandKitsResponseSchema = z.object({
+  active: z.string(),
+  source: kitSourceSchema,
+  brands: z.array(z.object({ slug: z.string(), name: z.string(), active: z.boolean() })),
+  canSwitch: z.boolean(),
+  /** Why switching is not possible here, or how it applies. */
+  note: z.string().nullable(),
+});
+export type BrandKitsResponse = z.infer<typeof brandKitsResponseSchema>;
+
+/** `POST /brands`: start a brand kit of one's own, from a blank skeleton. */
+export const createBrandKitBodySchema = z
+  .object({
+    name: z.string().min(1).max(120),
+    slug: z.string().max(48).optional(),
+    language: z.string().min(2).max(35),
+    timeZone: z.string().min(1).max(64),
+  })
+  .strict();
+export type CreateBrandKitBody = z.infer<typeof createBrandKitBodySchema>;
+
+/** `POST /brands` and `POST /brands/active`: the brand made active and when it applies. */
+export const brandChangeResponseSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  dir: z.string(),
+  /** `restarting`: the app starts again on it in a moment; else after a restart. */
+  applies: z.enum(['restarting', 'next_call', 'restart_required']),
+  note: z.string(),
+});
+export type BrandChangeResponse = z.infer<typeof brandChangeResponseSchema>;

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { platformSchema, postFormatSchema } from '@social-autopilot/core';
 import { researchItemSchema } from '@social-autopilot/sources';
+import { createBrandKitInputSchema } from '../brandKits.js';
 import { WEEKDAYS } from '../planner/proposals.js';
 
 /**
@@ -94,8 +95,14 @@ export const TOOLS = {
   setup_status: {
     title: 'Setup status',
     description:
-      'What is set up and what is missing, in order: the brand kit, AI keys (optional: you can write the posts), sources, platforms (posted by hand by default), photos, the first week. Start here.',
+      'What is set up and what is missing, in order: the brand kit, AI keys (optional: you can write the posts), sources, platforms (posted by hand by default), photos, the first week. Start here. brand.missing lists what the brand kit still lacks: ask the person about each.',
     input: z.object({}),
+  },
+  create_brand_kit: {
+    title: 'Start a brand kit',
+    description:
+      "Start the person's own brand kit when the app runs on the fictional example: a blank kit (voice.md with TODO markers, one placeholder audience, no banned words, neutral templates) in the data folder, made the active brand. Then read their website, ask what you cannot find, and fill in voice.md, audiences.yaml and rules.yaml with update_brand_kit until setup_status shows nothing missing.",
+    input: createBrandKitInputSchema,
   },
   get_brand_kit: {
     title: 'Read the brand kit',
@@ -106,7 +113,7 @@ export const TOOLS = {
   update_brand_kit: {
     title: 'Change a brand kit file',
     description:
-      'Replace one file of the brand kit with new content. The whole kit is validated first; when it does not load, nothing is written and the problems come back for you to fix. Files: voice.md, rules.yaml, audiences.yaml, templates/<id>.json.',
+      'Replace one file of the active brand kit with new content. The whole kit is validated first; when it does not load, nothing is written and the problems come back for you to fix. Files: voice.md, rules.yaml, audiences.yaml, templates/<id>.json. Never the committed example: start a kit with create_brand_kit first.',
     input: z.object({
       file: z.string().describe('voice.md, rules.yaml, audiences.yaml or templates/<id>.json'),
       content: z.string().describe('The whole new content of the file.'),

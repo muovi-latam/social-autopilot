@@ -126,4 +126,83 @@ describe('local app', () => {
       await second.stop();
     }
   }, 120_000);
+
+  it('"Start your brand" and the brand switch: the app starts again on the new brand, on the same address', async () => {
+    const dataDir = join(root, 'brands-data');
+    const env = {
+      DATA_DIR: dataDir,
+      PORT: String(await freePort()),
+      NODE_ENV: 'development',
+      USE_KEYCHAIN: 'false',
+    };
+    const app = await startLocalApp({
+      env,
+      log: () => undefined,
+      warn: () => undefined,
+      httpLog: false,
+      webDir: webDir(),
+      secrets: memorySecretStore(),
+    });
+    const post = (path: string, body: unknown) =>
+      fetch(`${app.url}/api${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-social-autopilot-client': 'web' },
+        body: JSON.stringify(body),
+      });
+    const brandIs = async (slug: string) => {
+      for (let i = 0; i < 200; i++) {
+        try {
+          const brand = (await (await fetch(`${app.url}/api/brand`)).json()) as { slug?: string };
+          if (brand.slug === slug) return true;
+        } catch {
+          // Starting again.
+        }
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      return false;
+    };
+    try {
+      expect(await brandIs('example')).toBe(true);
+      const created = await post('/brands', {
+        name: 'Lumen Bakery',
+        language: 'es-AR',
+        timeZone: 'America/Argentina/Buenos_Aires',
+      });
+      expect(created.status).toBe(201);
+      expect(await created.json()).toMatchObject({ slug: 'lumen-bakery', applies: 'restarting' });
+      expect(await brandIs('lumen-bakery')).toBe(true);
+      expect(app.config.PLAN_TIMEZONE).toBe('America/Argentina/Buenos_Aires');
+      const setup = (await (await fetch(`${app.url}/api/setup`)).json()) as {
+        brand: { source: string; missing: string[] };
+        steps: { id: string; done: boolean }[];
+      };
+      expect(setup.brand.source).toBe('data_folder');
+      expect(setup.brand.missing.length).toBe(3);
+      expect(setup.steps.find((s) => s.id === 'brand')?.done).toBe(false);
+
+      expect(
+        (await post('/brands', { name: 'Second Shop', language: 'en', timeZone: 'UTC' })).status,
+      ).toBe(201);
+      expect(await brandIs('second-shop')).toBe(true);
+      const switched = await post('/brands/active', { slug: 'lumen-bakery' });
+      expect(await switched.json()).toMatchObject({ applies: 'restarting' });
+      expect(await brandIs('lumen-bakery')).toBe(true);
+      const kits = (await (await fetch(`${app.url}/api/brands`)).json()) as {
+        brands: { slug: string; active: boolean }[];
+      };
+      expect(kits.brands).toEqual([
+        { slug: 'lumen-bakery', name: 'Lumen Bakery', active: true },
+        { slug: 'second-shop', name: 'Second Shop', active: false },
+      ]);
+      // The MCP server still finds the app where it listens.
+      expect(
+        JSON.parse(readFileSync(join(dataDir, 'social-autopilot.app.json'), 'utf8')),
+      ).toMatchObject({
+        url: app.url,
+      });
+    } finally {
+      await app.stop();
+    }
+    expect(existsSync(join(dataDir, 'social-autopilot.lock'))).toBe(false);
+  }, 120_000);
 });

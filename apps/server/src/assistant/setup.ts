@@ -4,8 +4,9 @@ import { addDays, weekStartOf } from '@social-autopilot/core';
 import { loadModelsConfig } from '@social-autopilot/llm/node';
 import type { Runtime } from '../runtime.js';
 import { brandKitDir } from '../runtime.js';
-import { EXAMPLE_KIT_DIR } from '../brand.js';
-import { resolveConfigPath, resolveWithExample } from '../config.js';
+import { kitSource } from '../brand.js';
+import { brandKitGaps } from '../brandKits.js';
+import { resolveWithExample } from '../config.js';
 
 /**
  * The setup checklist (issue #45): brand, AI (optional), sources, platforms, photos, the first
@@ -35,6 +36,25 @@ function keyNames(value: unknown, out: string[] = []): string[] {
 
 const count = (value: unknown) => Number(value ?? 0);
 
+const NO_KIT_YET =
+  'no brand kit of your own yet: create one (create_brand_kit, or "Start your brand" on the Set up page), then fill it in';
+
+/** What the brand step says: how to start a kit, what is left to write in it, or what it has. */
+function brandDetail(
+  isExample: boolean,
+  missing: string[],
+  kitDir: string,
+  kit: SetupRuntime['brand']['kit'],
+) {
+  if (isExample) {
+    return 'Running on the fictional example kit (Acme Plumbing). Start your own: ask your assistant to set up your brand from your website (it creates a blank kit with create_brand_kit and fills it in with you), or press "Start your brand" on the Set up page. The kit is kept in the data folder. To use a folder of your own instead, set BRAND_KIT_DIR to it and restart.';
+  }
+  if (missing.length > 0) {
+    return `Your kit in ${kitDir} is not filled in yet: ${missing.join('; ')}.`;
+  }
+  return `${kit.audiences.length} audiences, ${kit.templates.length} templates in ${kitDir}.`;
+}
+
 export async function setupStatus(
   runtime: SetupRuntime,
   connections: () => Promise<ConnectionsResponse>,
@@ -43,7 +63,9 @@ export async function setupStatus(
   const { db, config, brand, models, env } = runtime;
   const brandId = brand.brand.id;
   const kitDir = brandKitDir(config);
-  const isExample = kitDir === resolveConfigPath(EXAMPLE_KIT_DIR);
+  const source = kitSource(kitDir, config.DATA_DIR);
+  const isExample = source === 'example';
+  const missing = isExample ? [NO_KIT_YET] : brandKitGaps(brand.kit);
 
   const steps = (['plan', 'draft', 'check', 'image', 'video', 'voice'] as const).map((step) => {
     const model = models.models[step];
@@ -131,12 +153,10 @@ export async function setupStatus(
     {
       id: 'brand',
       label: 'Brand kit',
-      done: !isExample,
+      done: missing.length === 0,
       optional: false,
-      detail: isExample
-        ? 'Running on the fictional example kit. Copy brands/example to a folder of your own, set BRAND_KIT_DIR to it and restart; then your assistant can edit voice.md, rules.yaml and audiences.yaml.'
-        : `${brand.kit.audiences.length} audiences, ${brand.kit.templates.length} templates in ${kitDir}.`,
-      link: `${DOCS}configuration`,
+      detail: brandDetail(isExample, missing, kitDir, brand.kit),
+      link: `${DOCS}your-brand-kit`,
     },
     {
       id: 'ai',
@@ -201,6 +221,8 @@ export async function setupStatus(
       slug: brand.brand.slug,
       kitDir,
       isExample,
+      source,
+      missing,
       audiences: brand.kit.audiences.length,
       templates: brand.kit.templates.length,
     },

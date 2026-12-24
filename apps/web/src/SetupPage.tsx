@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { SetupStatus } from '@social-autopilot/core';
 import { fetchSetup } from './api';
 import { platformName } from './platformNames';
+import { StartBrandForm } from './StartBrandForm';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -55,7 +56,32 @@ export function SetupPage() {
                     {step.id === status.next ? ' · next' : ''}
                   </span>
                 </p>
-                <p className="text-sm text-slate-700">{step.detail}</p>
+                {step.id === 'brand' && !step.done && status.brand.missing.length > 0 ? (
+                  <>
+                    <p className="text-sm text-slate-700">
+                      {status.brand.isExample
+                        ? step.detail
+                        : `Your kit in ${status.brand.kitDir} is not filled in yet:`}
+                    </p>
+                    {!status.brand.isExample && (
+                      <ul
+                        className="list-disc pl-5 text-sm text-slate-700"
+                        aria-label="Missing from the brand kit"
+                      >
+                        {status.brand.missing.map((gap) => (
+                          <li key={gap}>{gap}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-sm text-slate-700">{step.detail}</p>
+                )}
+                {step.id === 'brand' && status.brand.isExample && (
+                  <div className="my-2">
+                    <StartBrandForm firstKit />
+                  </div>
+                )}
                 <a
                   className="text-sm underline"
                   href={step.link}
@@ -68,11 +94,23 @@ export function SetupPage() {
               </li>
             ))}
           </ol>
+          {!status.brand.isExample && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-slate-700">Start another brand</summary>
+              <div className="mt-2">
+                <StartBrandForm firstKit={false} />
+              </div>
+            </details>
+          )}
           <section className="text-sm text-slate-700">
             <h2 className="font-medium text-slate-900">Details</h2>
             <p>
               Brand kit: {status.brand.kitDir}
-              {status.brand.isExample ? ' (the fictional example)' : ''}
+              {status.brand.isExample
+                ? ' (the fictional example)'
+                : status.brand.source === 'data_folder'
+                  ? ' (in the data folder)'
+                  : ' (BRAND_KIT_DIR)'}
             </p>
             <p>
               AI keys:{' '}

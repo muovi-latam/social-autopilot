@@ -11,6 +11,7 @@ import type { Runtime } from './runtime.js';
 import type { AssistantRoutesDeps } from './assistant/routes.js';
 import { assistantRuntime, createAssistantOps } from './assistant/operations.js';
 import { setupStatus } from './assistant/setup.js';
+import { brandRoutesDeps } from './brandRoutes.js';
 import { redeemApprovalLink } from './store/index.js';
 
 /** The assistant's routes on the runtime: its tools, the setup checklist, approval links. */
@@ -40,6 +41,7 @@ export function createApiServer(
         secureCookie: config.META_REDIRECT_URI?.startsWith('https:') ?? false,
       }),
       assistant: assistantRoutesDeps(runtime),
+      brands: brandRoutesDeps(runtime),
     },
     {
       logger: options.logger ?? true,

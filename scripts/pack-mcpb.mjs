@@ -141,7 +141,7 @@ export function buildManifest({ version, platform, tools }) {
         type: 'directory',
         title: 'Brand kit folder',
         description:
-          "Your brand kit (a copy of the repository's brands/example, changed for your brand). Leave empty to start on the example kit.",
+          'Only if you keep a brand kit folder of your own. Leave empty: ask Claude to set up your brand from your website, and it starts a kit in the data folder.',
         required: false,
       },
       anthropic_api_key: {

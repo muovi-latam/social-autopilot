@@ -16,6 +16,7 @@ export const INSTRUCTIONS = `social-autopilot plans, drafts and checks a busines
 
 How to work with it:
 1. setup_status first: it says what is missing next.
+   Brand kit missing? When it runs on the fictional example, ask for the business's name, website, language and time zone and call create_brand_kit: a blank kit, made the active brand. Then read the website, ask the person what you cannot find, and write voice.md, audiences.yaml and rules.yaml with update_brand_kit until setup_status's brand.missing is empty. Never copy the example's text.
 2. Sources: list_sources, add_source/test_source; add_note for team news; add_signals for research you did yourself (news, trends, competitors' public posts) with its address.
 3. plan_week, then propose_topics (5 to 9). A person approves topics on the Topics page.
 4. For each approved topic and platform: submit_draft. Read the checks it returns and revise_post until nothing blocks approval. For Reels and short videos add a music suggestion (mood, tempo, genre, 2-3 search terms for the platform's picker).

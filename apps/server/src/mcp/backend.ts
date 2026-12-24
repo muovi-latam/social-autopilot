@@ -95,6 +95,12 @@ export async function callRunningApp(
 
 export interface DirectBackendOptions {
   config: Config;
+  /**
+   * The settings again, when the folder is opened after the active brand changed (a new kit,
+   * a switch): the local app's ones are read from the data folder's settings. `config` by
+   * default.
+   */
+  reloadConfig?: () => Config;
   env: Record<string, string | undefined>;
   log?: (message: string) => void;
   /** How long the folder stays open after the last call. */
@@ -134,16 +140,23 @@ export function createBackend(options: DirectBackendOptions): Backend & {
   /** Set once starting the dashboard failed: the tools then run on the folder. */
   let dashboardFailed = false;
 
+  /** Set when a call changed the active brand: the session is closed after it. */
+  let brandChanged = false;
+
   async function openSession(): Promise<Session> {
     const database = await openDatabase(config, { role: 'mcp', waitForMcpMs: 15_000 });
     try {
       const { error } = await migrateToLatest(database.db);
       if (error) throw new Error(`migration failed: ${String(error)}`, { cause: error });
-      const runtime = await createRuntime(config, database.db, {
+      const runtime = await createRuntime(options.reloadConfig?.() ?? config, database.db, {
         ...options.runtimeOptions,
         env,
         log: () => undefined,
         warn: (m) => log(`warning: ${m}`),
+        onBrandChange: () => {
+          brandChanged = true;
+          return 'next_call';
+        },
       });
       return { ops: createAssistantOps(assistantRuntime(runtime)), close: () => database.close() };
     } catch (error) {
@@ -218,8 +231,14 @@ export function createBackend(options: DirectBackendOptions): Backend & {
     try {
       return await runTool(opened.ops, name, input);
     } finally {
-      idle = setTimeout(() => void closeSession(), idleMs);
-      idle.unref();
+      if (brandChanged) {
+        // The runtime holds the old brand: the next call opens the folder on the new one.
+        brandChanged = false;
+        await closeSession();
+      } else {
+        idle = setTimeout(() => void closeSession(), idleMs);
+        idle.unref();
+      }
     }
   }
 

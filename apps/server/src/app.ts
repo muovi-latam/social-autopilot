@@ -24,6 +24,8 @@ import type {
 } from '@social-autopilot/core';
 import { runPlanBodySchema, weekStartSchema } from '@social-autopilot/core';
 import type { AssistantRoutesDeps } from './assistant/routes.js';
+import type { BrandRoutesDeps } from './brandRoutes.js';
+import { registerBrandRoutes } from './brandRoutes.js';
 import { registerAssistantRoutes } from './assistant/routes.js';
 import type { CalendarRoutesDeps } from './calendar/routes.js';
 import { registerCalendarRoutes } from './calendar/routes.js';
@@ -82,6 +84,8 @@ export interface AppDeps {
   posting?: PostingRoutesDeps;
   /** The company's assistant (issue #45): its tools, the setup checklist, approval links. */
   assistant?: AssistantRoutesDeps;
+  /** The data folder's brand kits: start one, switch (brandRoutes.ts). */
+  brands?: BrandRoutesDeps;
 }
 
 /**
@@ -381,6 +385,7 @@ export function buildApp(
 
   const assistant = deps.assistant;
   if (assistant) registerAssistantRoutes(app, assistant);
+  if (deps.brands) registerBrandRoutes(app, deps.brands);
 
   // --- Team notes and sources ----------------------------------------------------
 

@@ -86,6 +86,8 @@ async function mcp(): Promise<void> {
   const { config } = localConfig(loaded.env);
   const backend = createBackend({
     config,
+    // The data folder's active brand is read again whenever the folder is opened.
+    reloadConfig: () => localConfig(loaded.env).config,
     env: loaded.env,
     runtimeOptions: { keychainKeys: loaded.fromKeychain },
     // The dashboard, when a tool sends a person there and no app is running (MCP_DASHBOARD).

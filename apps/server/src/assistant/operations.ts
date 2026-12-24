@@ -4,8 +4,8 @@ import { MUSIC_LIBRARY_NOTE, calendarQuerySchema, isWeekStart } from '@social-au
 import { BrandKitError } from '@social-autopilot/core/node';
 import type { Runtime } from '../runtime.js';
 import { brandKitDir } from '../runtime.js';
-import { EXAMPLE_KIT_DIR } from '../brand.js';
-import { resolveConfigPath } from '../config.js';
+import { isExampleKit, kitSource, startOwnBrandKit } from '../brand.js';
+import { brandKitGaps } from '../brandKits.js';
 import { parseSourcesFile } from '../sources/config.js';
 import {
   StoreError,
@@ -56,6 +56,7 @@ export type AssistantRuntime = Pick<
   | 'previewSource'
   | 'reloadSources'
   | 'reloadBrandKit'
+  | 'brandChanged'
 > & {
   /** The Connections page's view: modes and health, never a token. */
   connectionsView(): Promise<ConnectionsResponse>;
@@ -84,6 +85,7 @@ export function assistantRuntime(runtime: Runtime): AssistantRuntime {
     previewSource: (source) => runtime.previewSource(source),
     reloadSources: () => runtime.reloadSources(),
     reloadBrandKit: () => runtime.reloadBrandKit(),
+    brandChanged: () => runtime.brandChanged(),
     connectionsView: () => runtime.connections.view(),
   };
 }
@@ -211,9 +213,12 @@ export function createAssistantOps(runtime: AssistantRuntime) {
       const dir = kitDir();
       const files = await readBrandKitFiles(dir);
       const { kit } = runtime.brand;
+      const source = kitSource(dir, runtime.config.DATA_DIR);
       return {
         dir: files.dir,
-        isExample: dir === resolveConfigPath(EXAMPLE_KIT_DIR),
+        isExample: source === 'example',
+        source,
+        missing: source === 'example' ? [] : brandKitGaps(kit),
         files: {
           'voice.md': files.voice,
           'rules.yaml': files.rules,
@@ -234,12 +239,19 @@ export function createAssistantOps(runtime: AssistantRuntime) {
       };
     },
 
+    async create_brand_kit(input) {
+      return {
+        ...(await startOwnBrandKit(runtime, input)),
+        next: "It is blank: read the brand's website, ask the person what you cannot find, then write voice.md, audiences.yaml and rules.yaml with update_brand_kit. setup_status lists what is still missing.",
+      };
+    },
+
     async update_brand_kit({ file, content }) {
       const dir = kitDir();
-      if (dir === resolveConfigPath(EXAMPLE_KIT_DIR)) {
+      if (isExampleKit(dir)) {
         throw new StoreError(
           'conflict',
-          'the app runs on the committed example kit: copy brands/example to a folder of your own, set BRAND_KIT_DIR to it and restart, then change it',
+          'the app runs on the committed example kit, which is never changed: start a kit of your own with create_brand_kit (blank, in the data folder), then change it',
         );
       }
       const written = await writeBrandKitFile(dir, file, content);
@@ -249,7 +261,7 @@ export function createAssistantOps(runtime: AssistantRuntime) {
         });
       }
       await runtime.reloadBrandKit();
-      return { written: file, dir };
+      return { written: file, dir, missing: brandKitGaps(runtime.brand.kit) };
     },
 
     async list_sources() {

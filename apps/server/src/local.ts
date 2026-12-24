@@ -4,6 +4,7 @@ import { PgBoss } from 'pg-boss';
 import type { Config } from './config.js';
 import { REPO_ROOT, loadConfig } from './config.js';
 import { localMediaDir, resolveDataDir, writeAppInfo } from './db/dataDir.js';
+import { dataFolderBrandEnv } from './brandKits.js';
 import { openDatabase } from './db/database.js';
 import { migrateToLatest } from './db/migrator.js';
 import { createRuntime } from './runtime.js';
@@ -27,7 +28,8 @@ export const WEB_DIST = join(REPO_ROOT, 'apps', 'web', 'dist');
 
 export interface LocalApp {
   url: string;
-  config: Config;
+  /** The settings it runs on now (a brand switch restarts it on new ones). */
+  readonly config: Config;
   /** What the database is, for the log. */
   database: string;
   /** Milliseconds from the call to listening, and of the database's open and migration. */
@@ -53,7 +55,9 @@ export interface LocalAppOptions {
 
 /**
  * The local app's settings from the environment: the media library defaults to the data folder,
- * the reminder links to this address, and HOST is always 127.0.0.1.
+ * the reminder links to this address, and HOST is always 127.0.0.1. Without BRAND_KIT_DIR, the
+ * data folder's active brand kit (settings.json, brandKits.ts) is used, with its name and time
+ * zone unless BRAND_NAME and PLAN_TIMEZONE are set.
  */
 export function localConfig(env: NodeJS.ProcessEnv): { config: Config; notes: string[] } {
   const notes: string[] = [];
@@ -64,6 +68,7 @@ export function localConfig(env: NodeJS.ProcessEnv): { config: Config; notes: st
   }
   const loaded = loadConfig({
     ...env,
+    ...dataFolderBrandEnv(env, dataDir),
     DATA_DIR: dataDir,
     HOST: LOCAL_HOST,
     MEDIA_DIR: env.MEDIA_DIR || localMediaDir(dataDir),
@@ -72,6 +77,11 @@ export function localConfig(env: NodeJS.ProcessEnv): { config: Config; notes: st
     ? loaded
     : { ...loaded, APP_URL: `http://${LOCAL_HOST}:${loaded.PORT}` };
   return { config, notes };
+}
+
+interface Launched {
+  config: Config;
+  stop(): Promise<void>;
 }
 
 export async function startLocalApp(options: LocalAppOptions = {}): Promise<LocalApp> {
@@ -116,34 +126,91 @@ export async function startLocalApp(options: LocalAppOptions = {}): Promise<Loca
     }
     if (error) throw new Error(`migration failed: ${String(error)}`, { cause: error });
 
-    const runtime = await createRuntime(config, database.db, {
-      env,
-      log,
-      warn,
-      keychainKeys: loaded.fromKeychain,
-    });
+    let current: Launched | null = null;
+    let restarting: Promise<void> | null = null;
+    /**
+     * A brand switch or a new brand kit (brandKits.ts): the worker, the API and the runtime
+     * start again on the data folder's new active brand, on the same database and address. The
+     * request that asked for it gets its answer first. Should the new brand not start, the app
+     * starts again on the one it had.
+     */
+    const restart = (): void => {
+      restarting ??= (async () => {
+        await new Promise((done) => setTimeout(done, 50));
+        const before = current;
+        if (!before) return;
+        current = null;
+        await before.stop();
+        try {
+          current = await launch(localConfig(env).config);
+        } catch (error) {
+          warn(
+            `could not switch the brand: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          current = await launch(before.config);
+        }
+      })()
+        .catch((error: unknown) => warn(`the app could not start again: ${String(error)}`))
+        .finally(() => {
+          restarting = null;
+        });
+    };
+    const launch = async (launchConfig: Config): Promise<Launched> => {
+      const runtime = await createRuntime(launchConfig, database.db, {
+        env,
+        log,
+        warn,
+        keychainKeys: loaded.fromKeychain,
+        onBrandChange: () => {
+          restart();
+          return 'restarting';
+        },
+      });
+      const parts: Array<() => Promise<void>> = [];
+      const stopParts = async () => {
+        for (const step of parts.splice(0).reverse()) {
+          await step().catch((error: unknown) => warn(`while stopping: ${String(error)}`));
+        }
+      };
+      try {
+        const boss = new PgBoss(database.boss);
+        boss.on('error', (e) => console.error('pg-boss error:', e));
+        await boss.start();
+        parts.push(() => boss.stop({ graceful: true }));
+        await registerJobs(boss, runtime, log);
 
-    const boss = new PgBoss(database.boss);
-    boss.on('error', (e) => console.error('pg-boss error:', e));
-    await boss.start();
-    stops.push(() => boss.stop({ graceful: true }));
-    await registerJobs(boss, runtime, log);
-
-    const app = createApiServer(config, database.db, runtime, {
-      web: { dir: webDir },
-      logger: options.httpLog ?? true,
+        const app = createApiServer(launchConfig, database.db, runtime, {
+          web: { dir: webDir },
+          logger: options.httpLog ?? true,
+        });
+        parts.push(() => app.close());
+        await app.listen({ port: launchConfig.PORT, host: LOCAL_HOST });
+        // So the assistant's MCP server finds this app and talks to it instead of the folder.
+        if (database.kind === 'embedded' && launchConfig.DATA_DIR) {
+          const removeInfo = writeAppInfo(launchConfig.DATA_DIR, {
+            pid: process.pid,
+            url: `http://${LOCAL_HOST}:${launchConfig.PORT}`,
+          });
+          parts.push(async () => removeInfo());
+        }
+      } catch (error) {
+        await stopParts();
+        throw error;
+      }
+      return { config: launchConfig, stop: stopParts };
+    };
+    current = await launch(config);
+    stops.push(async () => {
+      await restarting?.catch(() => undefined);
+      await current?.stop();
+      current = null;
     });
-    stops.push(() => app.close());
-    await app.listen({ port: config.PORT, host: LOCAL_HOST });
     const url = `http://${LOCAL_HOST}:${config.PORT}`;
-    // So the assistant's MCP server finds this app and talks to it instead of the folder.
-    if (database.kind === 'embedded' && config.DATA_DIR) {
-      const removeInfo = writeAppInfo(config.DATA_DIR, { pid: process.pid, url });
-      stops.push(async () => removeInfo());
-    }
     return {
       url,
-      config,
+      get config() {
+        return current?.config ?? config;
+      },
       database: database.description,
       timings: {
         openMs: Math.round(openMs),

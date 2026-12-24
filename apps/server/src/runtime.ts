@@ -142,7 +142,15 @@ export interface Runtime {
   reloadSources(): Promise<SourcesSetup>;
   /** Reads the brand kit again (after the assistant changed it); the kit object is updated in place. */
   reloadBrandKit(): Promise<void>;
+  /**
+   * The data folder's active brand changed (a new kit, a switch): says when the app runs on it.
+   * `restarting`: the local app starts again on it now; `next_call`: the MCP server opens it at
+   * its next call; `restart_required`: once the app is restarted.
+   */
+  brandChanged(): BrandChange;
 }
+
+export type BrandChange = 'restarting' | 'next_call' | 'restart_required';
 
 export interface RuntimeOptions {
   env?: Record<string, string | undefined>;
@@ -165,6 +173,8 @@ export interface RuntimeOptions {
   now?: () => Date;
   /** The names in `env` whose value came from the system keychain (secrets/load.ts). */
   keychainKeys?: readonly string[];
+  /** What to do when the active brand changes (Runtime.brandChanged); nothing by default. */
+  onBrandChange?: () => BrandChange;
 }
 
 export async function createRuntime(
@@ -378,11 +388,15 @@ export async function createRuntime(
       // In place: the drafter, the planner, the renderer and the routes hold this object.
       Object.assign(brand.kit, kit);
     },
+    brandChanged: () => options.onBrandChange?.() ?? 'restart_required',
   };
   return runtime;
 }
 
-/** The brand kit folder this runtime loads (the example in development without BRAND_KIT_DIR). */
+/**
+ * The brand kit folder this runtime loads: BRAND_KIT_DIR (which the local app sets to the data
+ * folder's active kit when the environment does not), else the example in development.
+ */
 export function brandKitDir(config: Pick<Config, 'BRAND_KIT_DIR'>): string {
   return resolveConfigPath(config.BRAND_KIT_DIR ?? EXAMPLE_KIT_DIR);
 }

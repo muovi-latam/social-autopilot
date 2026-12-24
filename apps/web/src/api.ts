@@ -1,4 +1,7 @@
 import type {
+  BrandChangeResponse,
+  BrandKitsResponse,
+  CreateBrandKitBody,
   RedeemApprovalLinkResponse,
   SetupStatus,
   MarkPostedBody,
@@ -50,6 +53,8 @@ import type {
   UpdateTopicInput,
 } from '@social-autopilot/core';
 import {
+  brandChangeResponseSchema,
+  brandKitsResponseSchema,
   redeemApprovalLinkResponseSchema,
   setupStatusSchema,
   notPostedResponseSchema,
@@ -496,4 +501,37 @@ export async function redeemApprovalLink(token: string): Promise<RedeemApprovalL
   return redeemApprovalLinkResponseSchema.parse(
     await request('/approval-links/redeem', json('POST', { token })),
   );
+}
+
+// --- Brand kits of the data folder (issue #45) ------------------------------------------------
+
+export async function fetchBrandKits(signal?: AbortSignal): Promise<BrandKitsResponse> {
+  return brandKitsResponseSchema.parse(await request('/brands', signal ? { signal } : {}));
+}
+
+/** "Start your brand": a blank kit in the data folder, made the active brand. */
+export async function createBrandKit(body: CreateBrandKitBody): Promise<BrandChangeResponse> {
+  return brandChangeResponseSchema.parse(await request('/brands', json('POST', body)));
+}
+
+/** The header's brand switch. */
+export async function activateBrand(slug: string): Promise<BrandChangeResponse> {
+  return brandChangeResponseSchema.parse(await request('/brands/active', json('POST', { slug })));
+}
+
+/**
+ * After a brand change the local app starts again on the new brand: wait until it answers with
+ * it (or give up after `timeoutMs`), so the page can be reloaded on it.
+ */
+export async function waitForBrand(slug: string, timeoutMs = 30_000): Promise<boolean> {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    await new Promise((done) => setTimeout(done, 500));
+    try {
+      if ((await fetchBrand()).slug === slug) return true;
+    } catch {
+      // Starting again: not answering for a moment.
+    }
+  }
+  return false;
 }
