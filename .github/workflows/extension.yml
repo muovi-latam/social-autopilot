@@ -14,6 +14,9 @@ on:
       version:
         description: 'Version written into the bundles (semver); default 0.0.0-dev.<run number>'
         required: false
+      release_tag:
+        description: 'Attach the bundles to this existing release (e.g. v0.1.0); its tag sets the version'
+        required: false
 
 permissions:
   contents: read
@@ -25,7 +28,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # Pinned: macos-latest went unassigned for hours on 2026-12-24 (cancelled with no steps, four times).
+          - os: macos-15
             target: darwin-arm64
           - os: macos-15-intel
             target: darwin-x64
@@ -36,7 +40,7 @@ jobs:
       run:
         shell: bash
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
       INPUT_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +71,9 @@ jobs:
           if-no-files-found: error
 
   attach:
-    if: github.event_name == 'release'
+    # Attaches whatever built, so one system without a runner does not hold back the others;
+    # a later manual run with release_tag adds the missing bundle (--clobber).
+    if: ${{ !cancelled() && (github.event_name == 'release' || inputs.release_tag != '') }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -82,5 +88,7 @@ jobs:
       - name: Attach the bundles to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" bundles/*.mcpb --clobber --repo "$GITHUB_REPOSITORY"
+          TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: |
+          ls bundles/*.mcpb
+          gh release upload "$TAG" bundles/*.mcpb --clobber --repo "$GITHUB_REPOSITORY"
