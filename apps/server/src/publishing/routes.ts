@@ -3,17 +3,23 @@ import { z } from 'zod';
 import type { Publication } from '@social-autopilot/core';
 import {
   disconnectBodySchema,
+  forgetMetaAppBodySchema,
   oauthStartBodySchema,
   pasteTokenBodySchema,
   pauseBodySchema,
   platformSchema,
+  removeVersionSongBodySchema,
   retryPublishBodySchema,
+  saveMetaAppBodySchema,
   selectPageBodySchema,
   setModeBodySchema,
+  setVersionSongBodySchema,
 } from '@social-autopilot/core';
 import { StoreError } from '../store/errors.js';
 import type { Connections } from './connections.js';
+import { isLocalRedirect } from './connections.js';
 import type { SignedFile } from './setup.js';
+import type { VersionSongs } from './versionSongs.js';
 
 /**
  * Connections (issue #23) and publications (issue #12). No route ever returns a token, a
@@ -24,6 +30,8 @@ import type { SignedFile } from './setup.js';
  */
 export interface PublishingRoutesDeps {
   connections: Connections;
+  /** Instagram catalog songs on Reel versions; the routes are left out without it. */
+  songs?: VersionSongs;
   /** Whether the login cookie must be `Secure` (the redirect URI is https). */
   secureCookie: boolean;
   /** Where the web app lives, for the redirect after Facebook Login. */
@@ -43,6 +51,8 @@ export const OAUTH_COOKIE = 'sa_meta_oauth';
 
 const platformParams = z.object({ platform: platformSchema });
 const idParams = z.object({ id: z.string().uuid() });
+const versionParams = z.object({ id: z.string().uuid(), versionId: z.string().uuid() });
+const songQuery = z.object({ q: z.string().max(100).optional() });
 const callbackQuery = z.object({
   code: z.string().max(4096).optional(),
   state: z.string().max(512).optional(),
@@ -104,6 +114,19 @@ export function registerPublishingRoutes(app: FastifyInstance, deps: PublishingR
    */
   app.post('/connections/meta/oauth/start', async (request, reply) => {
     const body = oauthStartBodySchema.parse(request.body ?? {});
+    // The login's cookie must be set where Facebook sends the person back: on the local app
+    // that is localhost, which another name of this computer (127.0.0.1) does not share.
+    const redirect = deps.connections.redirectUri();
+    if (redirect && isLocalRedirect(redirect)) {
+      const expected = new URL(redirect).host;
+      const host = (request.headers.host ?? '').toLowerCase();
+      if (host !== expected) {
+        throw new StoreError(
+          'conflict',
+          `open this page at http://${expected}/#/connections to connect: Facebook Login comes back to that address`,
+        );
+      }
+    }
     const started = await deps.connections.startOauth(body.by);
     reply.header('set-cookie', setCookie(started.binding, started.maxAgeSeconds));
     reply.header('cache-control', 'no-store');
@@ -161,6 +184,31 @@ export function registerPublishingRoutes(app: FastifyInstance, deps: PublishingR
     return deps.connections.pasteToken(body.token, body.by);
   });
 
+  /**
+   * The company's own Meta app (issue #46): the App ID and App secret, checked with Meta and
+   * kept in the keychain. The secret is never returned, not even masked.
+   */
+  app.put('/connections/meta/app', async (request, reply) => {
+    const body = saveMetaAppBodySchema.parse(request.body ?? {});
+    reply.header('cache-control', 'no-store');
+    return deps.connections.saveMetaApp(body);
+  });
+
+  app.delete('/connections/meta/app', async (request) => {
+    const body = forgetMetaAppBodySchema.parse(request.body ?? {});
+    return deps.connections.forgetMetaApp(body.by);
+  });
+
+  /** Read-only checks of the connection: nothing is created or published. */
+  app.post('/connections/meta/test', async () => deps.connections.testConnection());
+
+  /** Searches Instagram's catalog songs (Meta's Audio API). */
+  app.get('/connections/meta/songs', async (request, reply) => {
+    const { q } = songQuery.parse(request.query ?? {});
+    reply.header('cache-control', 'no-store');
+    return { songs: await deps.connections.searchSongs(q ?? '') };
+  });
+
   /** Checks the token now (the worker does it daily). */
   app.post('/connections/meta/check', async () => deps.connections.checkHealth());
 
@@ -169,6 +217,25 @@ export function registerPublishingRoutes(app: FastifyInstance, deps: PublishingR
     const body = disconnectBodySchema.parse(request.body ?? {});
     return deps.connections.disconnect(body.by);
   });
+
+  const songs = deps.songs;
+  if (songs) {
+    app.get('/posts/:id/versions/:versionId/song', async (request) => {
+      const { id, versionId } = versionParams.parse(request.params);
+      return { song: await songs.get(id, versionId) };
+    });
+    app.put('/posts/:id/versions/:versionId/song', async (request) => {
+      const { id, versionId } = versionParams.parse(request.params);
+      const body = setVersionSongBodySchema.parse(request.body ?? {});
+      return { song: await songs.set(id, versionId, body.audioId, body.by) };
+    });
+    app.delete('/posts/:id/versions/:versionId/song', async (request) => {
+      const { id, versionId } = versionParams.parse(request.params);
+      const body = removeVersionSongBodySchema.parse(request.body ?? {});
+      await songs.remove(id, versionId, body.by);
+      return { song: null };
+    });
+  }
 
   app.get('/posts/:id/publications', async (request) => {
     const { id } = idParams.parse(request.params);

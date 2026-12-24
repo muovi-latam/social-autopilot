@@ -26,12 +26,17 @@ import { createMediaLibrary } from './media/library.js';
 import type { MediaStore } from './media/store.js';
 import type { Connections } from './publishing/connections.js';
 import { createConnections } from './publishing/connections.js';
+import type { SecretStore, UnavailableStore } from './secrets/store.js';
 import { createGraphClient } from './publishing/meta/graph.js';
 import type { Publisher } from './publishing/publisher.js';
 import { createPublisher } from './publishing/publisher.js';
 import { redactingLog } from './publishing/redact.js';
 import type { SignedFile } from './publishing/setup.js';
-import { createSignedMediaOpener, publishingSetupFromConfig } from './publishing/setup.js';
+import {
+  adoptKeychainMetaApp,
+  createSignedMediaOpener,
+  publishingSetupFromConfig,
+} from './publishing/setup.js';
 import type { Renderer } from './renders/renderer.js';
 import { createRenderer } from './renders/renderer.js';
 import type { PlatformLimits } from './drafts/platformLimits.js';
@@ -175,6 +180,11 @@ export interface RuntimeOptions {
   keychainKeys?: readonly string[];
   /** What to do when the active brand changes (Runtime.brandChanged); nothing by default. */
   onBrandChange?: () => BrandChange;
+  /**
+   * Where the Connections page saves the company's own Meta app (issue #46): the keychain of
+   * the local app. Without it the Meta app comes from the environment only.
+   */
+  secrets?: SecretStore | UnavailableStore | null;
 }
 
 export async function createRuntime(
@@ -244,7 +254,11 @@ export async function createRuntime(
     log,
     ...(options.runFfmpeg ? { runFfmpeg: options.runFfmpeg } : {}),
   });
-  const publishingSetup = publishingSetupFromConfig(config);
+  const publishingSetup = publishingSetupFromConfig(
+    config,
+    options.keychainKeys ? { keychainKeys: options.keychainKeys } : {},
+  );
+  await adoptKeychainMetaApp(publishingSetup, options.secrets);
   const graph = createGraphClient({
     version: config.META_GRAPH_VERSION,
     ...(options.graphFetch ? { fetch: options.graphFetch } : {}),
@@ -255,6 +269,7 @@ export async function createRuntime(
     brandId: brand.brand.id,
     setup: publishingSetup,
     graph,
+    secrets: options.secrets ?? null,
     publishingEnabled: config.PUBLISHING_ENABLED,
     disabledPlatforms: config.PUBLISHING_DISABLED_PLATFORMS,
     log: publishLog,

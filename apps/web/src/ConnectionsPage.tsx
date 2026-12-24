@@ -1,20 +1,10 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { Connection, ConnectionsResponse, OauthSessionResponse } from '@social-autopilot/core';
-import {
-  checkMetaToken,
-  disconnectMeta,
-  fetchConnections,
-  fetchMetaSession,
-  pasteMetaToken,
-  selectMetaPage,
-  setConnectionMode,
-  setPublishingPause,
-  startMetaLogin,
-} from './api';
+import { fetchConnections, fetchMetaSession, setConnectionMode, setPublishingPause } from './api';
+import { OwnMetaApp } from './OwnMetaApp';
 
 const REVIEWER_KEY = 'social-autopilot.reviewer';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : 'never');
 
 const PLATFORM_NAME: Record<Connection['platform'], string> = {
   instagram: 'Instagram',
@@ -61,9 +51,7 @@ export function ConnectionsPage() {
   const [busy, setBusy] = useState(false);
   const [reviewer, setReviewer] = useState(() => localStorage.getItem(REVIEWER_KEY) ?? '');
   const [session, setSession] = useState<OauthSessionResponse | null>(null);
-  const [token, setToken] = useState('');
   const reviewerId = useId();
-  const tokenId = useId();
 
   const load = useCallback((signal?: AbortSignal) => {
     fetchConnections(signal)
@@ -115,7 +103,6 @@ export function ConnectionsPage() {
     }
   };
 
-  const meta = data?.connections.find((c) => c.platform === 'instagram')?.credential ?? null;
   const setupMissing = data?.setup.missing ?? [];
 
   return (
@@ -123,8 +110,8 @@ export function ConnectionsPage() {
       <h1 className="text-xl font-semibold">Connections</h1>
       <p className="text-sm text-slate-600">
         Every platform starts in <strong>manual</strong> mode: approved posts wait for you to post
-        them by hand. The API mode publishes them at their time, for Instagram and Facebook only for
-        now.
+        them by hand. The API mode publishes them at their time, through your own app on the
+        platform: for Instagram and Facebook for now.
       </p>
 
       <label className="block text-sm" htmlFor={reviewerId}>
@@ -159,7 +146,7 @@ export function ConnectionsPage() {
           <p>
             Publishing through APIs is <strong>{data.publishingEnabled ? 'on' : 'off'}</strong> on
             this server
-            {!data.publishingEnabled && ' (set PUBLISHING_ENABLED=true to turn it on)'}.
+            {!data.publishingEnabled && ' (set PUBLISHING_ENABLED=true and restart to turn it on)'}.
             {data.disabledPlatforms.length > 0 &&
               ` Switched off for: ${data.disabledPlatforms.map((p) => PLATFORM_NAME[p]).join(', ')}.`}
           </p>
@@ -192,148 +179,13 @@ export function ConnectionsPage() {
       )}
 
       {data && (
-        <section
-          aria-labelledby="meta-heading"
-          className="space-y-3 rounded border border-slate-200 bg-white p-4 text-sm"
-        >
-          <h2 id="meta-heading" className="text-base font-semibold">
-            Meta (Instagram and Facebook Page)
-          </h2>
-          {meta ? (
-            <div className="space-y-1">
-              <p>
-                Connected to <strong>{meta.account.pageName}</strong>
-                {meta.account.igUsername && (
-                  <>
-                    {' '}
-                    and Instagram <strong>@{meta.account.igUsername}</strong>
-                  </>
-                )}{' '}
-                ({meta.method === 'oauth' ? 'Facebook Login' : 'pasted Page token'}) by{' '}
-                {meta.connectedBy}.
-              </p>
-              <p>
-                Token: <strong>{meta.status}</strong> · expires{' '}
-                {meta.expiresAt ? dateText(meta.expiresAt) : 'never (Page token)'} · last checked{' '}
-                {dateText(meta.lastCheckedAt)} · last successful call {dateText(meta.lastSuccessAt)}
-              </p>
-              {meta.lastError && <p className="text-red-900">Last error: {meta.lastError}</p>}
-              <p className="text-slate-600">Permissions: {meta.scopes.join(', ') || 'none'}</p>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="rounded border border-slate-300 px-3 py-1"
-                  onClick={() => act(() => checkMetaToken(), 'Checked with Meta.')}
-                >
-                  Check now
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="rounded border border-red-300 px-3 py-1 text-red-900"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        'Disconnect Meta? The stored token is deleted and Instagram and Facebook go back to manual mode.',
-                      )
-                    ) {
-                      void act((by) => disconnectMeta(by), 'Disconnected.');
-                    }
-                  }}
-                >
-                  Disconnect
-                </button>
-              </div>
-            </div>
-          ) : (
-            <p>Not connected.</p>
-          )}
-
-          {session && (
-            <div className="space-y-2 rounded border border-sky-300 bg-sky-50 p-3">
-              <p className="font-semibold">Pick the Page to publish to</p>
-              {session.pages.length === 0 && <p>This Facebook account manages no Page.</p>}
-              <ul className="space-y-1">
-                {session.pages.map((page) => (
-                  <li key={page.pageId} className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className="rounded border border-slate-300 bg-white px-3 py-1"
-                      onClick={() =>
-                        act(async (by) => {
-                          const next = await selectMetaPage(session.id, page.pageId, by);
-                          setSession(null);
-                          return next;
-                        }, `Connected ${page.pageName}.`)
-                      }
-                    >
-                      {page.pageName}
-                    </button>
-                    <span className="text-slate-600">
-                      {page.igUsername
-                        ? `Instagram @${page.igUsername}`
-                        : 'no Instagram professional account linked'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {data.setup.metaApp && data.setup.encryptionKey && (
-            <div className="space-y-3 border-t border-slate-200 pt-3">
-              <button
-                type="button"
-                disabled={busy}
-                className="rounded bg-slate-900 px-3 py-1 text-white"
-                onClick={() =>
-                  act(async (by) => {
-                    window.location.assign(await startMetaLogin(by));
-                    return undefined;
-                  })
-                }
-              >
-                {meta ? 'Connect again with Facebook' : 'Connect with Facebook'}
-              </button>
-              <form
-                className="space-y-1"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void act(async (by) => {
-                    const next = await pasteMetaToken(token.trim(), by);
-                    setToken('');
-                    return next;
-                  }, 'Token checked and saved.');
-                }}
-              >
-                <label htmlFor={tokenId} className="block">
-                  Or paste a long-lived Page access token (for example a system user&apos;s). It is
-                  checked with Meta, stored encrypted and never shown again.
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id={tokenId}
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="w-96 rounded border border-slate-300 px-2 py-1"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy || token.trim().length < 20}
-                    className="rounded border border-slate-300 px-3 py-1"
-                  >
-                    Save token
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
-        </section>
+        <OwnMetaApp
+          data={data}
+          busy={busy}
+          act={act}
+          session={session}
+          onSessionDone={() => setSession(null)}
+        />
       )}
 
       {data && (

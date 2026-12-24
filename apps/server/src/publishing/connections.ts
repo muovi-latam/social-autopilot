@@ -1,12 +1,16 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Kysely } from 'kysely';
 import type {
+  CatalogSong,
   Connection,
+  ConnectionCheck,
   ConnectionHealth,
+  ConnectionTestResponse,
   ConnectionsResponse,
   OauthSessionResponse,
   Platform,
   PublishMode,
+  SaveMetaAppResponse,
 } from '@social-autopilot/core';
 import {
   API_PLATFORMS,
@@ -22,23 +26,29 @@ import {
   createOauthSession,
   deleteCredential,
   deleteOauthSession,
+  dropUserToken,
   findOauthSessionByState,
   getBrandPause,
   getCredential,
   getOauthSession,
   listConnections,
+  listCredentials,
   saveCredential,
   setBrandPause,
   setConnectionMode,
   setConnectionPause,
   updateCredentialHealth,
 } from '../store/index.js';
+import type { SecretStore, UnavailableStore } from '../secrets/store.js';
+import { isUnavailable } from '../secrets/store.js';
+import { readCatalogSong, searchCatalogSongs } from './meta/audio.js';
 import type { GraphClient } from './meta/graph.js';
 import { GraphError } from './meta/graph.js';
 import type { MetaApp } from './meta/oauth.js';
 import {
   REQUIRED_SCOPES,
   authorizeUrl,
+  checkAppCredentials,
   debugToken,
   exchangeCode,
   listManagedPages,
@@ -46,11 +56,18 @@ import {
   pageOfToken,
   pkceChallenge,
   randomToken,
+  readInstagramAccount,
+  readPublishingLimit,
   sha256Hex,
 } from './meta/oauth.js';
 import { describeError, redactValues } from './redact.js';
 import type { TokenCipher } from './tokenCrypto.js';
-import { TokenDecryptError, credentialContext, sessionContext } from './tokenCrypto.js';
+import {
+  TokenDecryptError,
+  credentialContext,
+  sessionContext,
+  userTokenContext,
+} from './tokenCrypto.js';
 
 /**
  * The Connections page's logic (issue #23): per platform the mode (manual by default, API for
@@ -61,19 +78,35 @@ import { TokenDecryptError, credentialContext, sessionContext } from './tokenCry
 
 const DAY_MS = 86_400_000;
 
-/** What the API mode needs from the environment; the names of what is missing. */
+/**
+ * What the API mode needs from the environment; the names of what is missing. When the
+ * company saves its own Meta app on the Connections page (issue #46), `meta` is set and
+ * `missing` is updated in place, so the publisher, which holds the same array, sees it.
+ */
 export interface PublishingSetup {
   cipher: TokenCipher | null;
   meta: MetaApp | null;
   publicMedia: boolean;
   missing: string[];
+  /** META_REDIRECT_URI, known even before the app is set up: the setup shows it. */
+  redirectUri?: string | null;
+  /** Where META_APP_ID and META_APP_SECRET came from; the environment cannot be changed here. */
+  metaAppSource?: 'environment' | 'keychain' | null;
 }
+
+export const META_APP_NAMES = ['META_APP_ID', 'META_APP_SECRET'] as const;
 
 export interface ConnectionsDeps {
   db: Kysely<Database>;
   brandId: string;
   setup: PublishingSetup;
   graph: GraphClient;
+  /**
+   * Where the Connections page saves the company's App ID and App secret: the system keychain
+   * of the local app. Without it (Docker, tests that do not set it) they come from the
+   * environment only.
+   */
+  secrets?: SecretStore | UnavailableStore | null;
   publishingEnabled: boolean;
   disabledPlatforms: readonly Platform[];
   log?: (message: string) => void;
@@ -139,6 +172,65 @@ export function platformHealth(
   return { health: warnings.length > 0 ? 'expiring' : 'healthy', warnings, missingScopes };
 }
 
+/** Whether the redirect is plain http on this computer (development mode only, at Meta). */
+export function isLocalRedirect(uri: string | null | undefined): boolean {
+  if (!uri) return false;
+  try {
+    const url = new URL(uri);
+    return url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** The catalog songs' side of a credential: the user token Facebook Login gave. */
+export function catalogAudioState(
+  credential: CredentialRow,
+  now: Date,
+): { available: boolean; expiresAt: string | null; reason: string | null } {
+  const expiresAt = credential.userTokenExpiresAt?.toISOString() ?? null;
+  if (credential.method !== 'oauth') {
+    return {
+      available: false,
+      expiresAt: null,
+      reason: 'Catalog songs need Facebook Login: a pasted Page token cannot search them.',
+    };
+  }
+  if (!credential.userTokenCiphertext) {
+    return {
+      available: false,
+      expiresAt: null,
+      reason: 'Connect again with Facebook to use catalog songs.',
+    };
+  }
+  if (!credential.account.igUserId) {
+    return {
+      available: false,
+      expiresAt,
+      reason: 'The Page has no linked Instagram professional account.',
+    };
+  }
+  const expiry = credential.userTokenExpiresAt;
+  if (expiry && expiry.getTime() <= now.getTime()) {
+    return {
+      available: false,
+      expiresAt,
+      reason: `The Facebook login for catalog songs expired on ${day(expiry)}; connect again.`,
+    };
+  }
+  if (expiry) {
+    const days = Math.ceil((expiry.getTime() - now.getTime()) / DAY_MS);
+    if (days <= (EXPIRY_WARNING_DAYS[0] ?? 14)) {
+      return {
+        available: true,
+        expiresAt,
+        reason: `Catalog songs work until ${day(expiry)}; connect again before then.`,
+      };
+    }
+  }
+  return { available: true, expiresAt, reason: null };
+}
+
 const sameHash = (a: string, b: string) => {
   const x = Buffer.from(a, 'hex');
   const y = Buffer.from(b, 'hex');
@@ -165,14 +257,35 @@ export interface Connections {
     by: string,
   ): Promise<ConnectionsResponse>;
   pasteToken(token: string, by: string): Promise<ConnectionsResponse>;
+  /** The redirect address the login uses, exactly as sent to Facebook. */
+  redirectUri(): string | null;
+  /** Checks the company's own App ID and App secret with Meta, then keeps them in the keychain. */
+  saveMetaApp(input: {
+    appId: string;
+    appSecret: string;
+    by: string;
+  }): Promise<SaveMetaAppResponse>;
+  /** Removes them from the keychain; refused while connected. */
+  forgetMetaApp(by: string): Promise<ConnectionsResponse>;
+  /** Read-only checks of the connection: nothing is created or published. */
+  testConnection(): Promise<ConnectionTestResponse>;
+  /** Searches Instagram's catalog songs (Audio API) with the login's user token. */
+  searchSongs(query: string): Promise<CatalogSong[]>;
+  /** One catalog song as Meta describes it, or null when Meta does not know it. */
+  readSong(audioId: string): Promise<CatalogSong | null>;
   /** debug_token on the brand's credentials; logs the expiry and revocation warnings. */
   checkHealth(): Promise<ConnectionsResponse>;
   disconnect(by: string): Promise<ConnectionsResponse>;
   /** The decrypted token and health of a platform's credential, for publishing. */
-  credentialFor(
-    platform: Platform,
-  ): Promise<
-    | { ok: true; credential: CredentialRow; token: string; health: PlatformHealth }
+  credentialFor(platform: Platform): Promise<
+    | {
+        ok: true;
+        credential: CredentialRow;
+        token: string;
+        /** The login's user token, when there is one and it has not expired (catalog songs). */
+        userToken: string | null;
+        health: PlatformHealth;
+      }
     | { ok: false; reason: string }
   >;
   /** Records a refused call (token revoked or expired) on the credential. */
@@ -208,6 +321,65 @@ export function createConnections(deps: ConnectionsDeps): Connections {
     return new StoreError('invalid', `${what}: ${message}`);
   };
 
+  /** The App ID saved here but not usable yet (no redirect address on this server). */
+  let savedAppId: string | null = null;
+
+  const cannotSaveReason = (): string | null => {
+    if (setup.metaAppSource === 'environment') {
+      return 'META_APP_ID or META_APP_SECRET is set in the environment, which always wins; change it there.';
+    }
+    if (!deps.secrets) return 'This server reads the Meta app from the environment only.';
+    if (isUnavailable(deps.secrets)) {
+      return `${deps.secrets.unavailable}; set META_APP_ID and META_APP_SECRET in the environment instead.`;
+    }
+    return null;
+  };
+
+  const recomputeMissing = () => {
+    const app = setup.meta !== null;
+    const next = setup.missing.filter(
+      (name) => !(META_APP_NAMES as readonly string[]).includes(name),
+    );
+    if (!app && !savedAppId) next.unshift(...META_APP_NAMES);
+    setup.missing.splice(0, setup.missing.length, ...next);
+  };
+
+  /** The decrypted tokens of the brand's credential, for read-only checks. */
+  const openCredential = (credential: CredentialRow, cipher: TokenCipher) => {
+    const token = cipher.open(
+      { keyId: credential.keyId, ciphertext: credential.ciphertext },
+      credentialContext(brandId, 'meta'),
+    );
+    let userToken: string | null = null;
+    if (credential.userTokenCiphertext) {
+      try {
+        userToken = cipher.open(
+          { keyId: credential.keyId, ciphertext: credential.userTokenCiphertext },
+          userTokenContext(brandId, 'meta'),
+        );
+      } catch {
+        userToken = null;
+      }
+    }
+    return { token, userToken };
+  };
+
+  /** What catalog songs need: the Instagram account and a user token that has not expired. */
+  async function songAccess() {
+    const { cipher } = requireApiSetup();
+    const credential = await getCredential(db, brandId, 'meta');
+    if (!credential) throw new StoreError('conflict', 'connect the Meta account first');
+    const state = catalogAudioState(credential, now());
+    if (!state.available)
+      throw new StoreError('conflict', state.reason ?? 'catalog songs are not available');
+    const { userToken } = openCredential(credential, cipher);
+    const igUserId = credential.account.igUserId;
+    if (!userToken || !igUserId) {
+      throw new StoreError('conflict', 'Connect again with Facebook to use catalog songs.');
+    }
+    return { userToken, igUserId };
+  }
+
   async function view(): Promise<ConnectionsResponse> {
     const [rows, credential, pause] = await Promise.all([
       listConnections(db, brandId),
@@ -241,6 +413,7 @@ export function createConnections(deps: ConnectionsDeps): Connections {
               lastError: cred.lastError,
               connectedBy: cred.connectedBy,
               connectedAt: cred.connectedAt.toISOString(),
+              catalogAudio: catalogAudioState(cred, at),
             }
           : null,
       };
@@ -254,7 +427,13 @@ export function createConnections(deps: ConnectionsDeps): Connections {
         encryptionKey: setup.cipher !== null,
         metaApp: setup.meta !== null,
         publicMedia: setup.publicMedia,
-        missing: setup.missing,
+        missing: [...setup.missing],
+        metaAppId: setup.meta?.appId ?? savedAppId,
+        metaAppSource: setup.meta || savedAppId ? (setup.metaAppSource ?? null) : null,
+        canSaveMetaApp: cannotSaveReason() === null,
+        cannotSaveReason: cannotSaveReason(),
+        redirectUri: setup.redirectUri ?? setup.meta?.redirectUri ?? null,
+        localRedirect: isLocalRedirect(setup.redirectUri ?? setup.meta?.redirectUri),
       },
       connections,
       issueUrl: CONNECTIONS_ISSUE_URL,
@@ -267,6 +446,7 @@ export function createConnections(deps: ConnectionsDeps): Connections {
     method: 'oauth' | 'pasted_token',
     by: string,
     knownPage?: { pageId: string },
+    userToken?: string,
   ) {
     const { cipher, meta } = requireApiSetup();
     const info = await debugToken(graph, meta, token).catch((error: unknown) => {
@@ -288,6 +468,17 @@ export function createConnections(deps: ConnectionsDeps): Connections {
       throw new StoreError('invalid', 'the token Meta returned is for another Page');
     }
     const sealed = cipher.seal(token, credentialContext(brandId, 'meta'));
+    // The user token, for the Audio API only: kept when Meta says it is valid, with its expiry.
+    let user: { ciphertext: string; expiresAt: Date | null } | null = null;
+    if (userToken) {
+      const userInfo = await debugToken(graph, meta, userToken).catch(() => null);
+      if (userInfo?.isValid) {
+        const userSealed = cipher.seal(userToken, userTokenContext(brandId, 'meta'));
+        if (userSealed.keyId === sealed.keyId) {
+          user = { ciphertext: userSealed.ciphertext, expiresAt: userInfo.expiresAt };
+        }
+      }
+    }
     await saveCredential(db, {
       brandId,
       provider: 'meta',
@@ -304,6 +495,7 @@ export function createConnections(deps: ConnectionsDeps): Connections {
       scopes: info.scopes,
       expiresAt: info.expiresAt,
       dataAccessExpiresAt: info.dataAccessExpiresAt,
+      userToken: user,
       by,
     });
     log(`connections: Meta connected for Page ${page.pageName} (${method}) by ${by}`);
@@ -345,6 +537,13 @@ export function createConnections(deps: ConnectionsDeps): Connections {
         }
         const credential = await getCredential(db, brandId, 'meta');
         if (!credential) throw new StoreError('conflict', 'connect the Meta account first');
+        const health = platformHealth(platform, credential, now());
+        if (health.health !== 'healthy' && health.health !== 'expiring') {
+          throw new StoreError(
+            'conflict',
+            `the ${platform} connection is not healthy (${health.warnings.join('; ')}); reconnect first`,
+          );
+        }
       }
       await setConnectionMode(db, { brandId, platform, mode, by });
       log(`connections: ${platform} set to ${mode} by ${by}`);
@@ -480,7 +679,7 @@ export function createConnections(deps: ConnectionsDeps): Connections {
         pageToken = pages.find((p) => p.pageId === pageId)?.accessToken ?? null;
         if (!pageToken)
           throw new StoreError('invalid', `Meta returned no Page token for Page ${pageId}`);
-        await storePageToken(pageToken, 'oauth', by, { pageId });
+        await storePageToken(pageToken, 'oauth', by, { pageId }, userToken);
       } catch (error) {
         if (error instanceof StoreError) throw error;
         throw refusal('the Page could not be connected', error, [userToken, pageToken]);
@@ -493,6 +692,219 @@ export function createConnections(deps: ConnectionsDeps): Connections {
     async pasteToken(token, by) {
       await storePageToken(token, 'pasted_token', by);
       return view();
+    },
+
+    redirectUri: () => setup.redirectUri ?? setup.meta?.redirectUri ?? null,
+
+    async saveMetaApp({ appId, appSecret, by }) {
+      const reason = cannotSaveReason();
+      const store = deps.secrets;
+      if (reason || !store || isUnavailable(store)) {
+        throw new StoreError('conflict', reason ?? 'no keychain to save the Meta app in');
+      }
+      const current = setup.meta?.appId ?? savedAppId;
+      // The app serves every brand of this installation: any brand's connection uses it.
+      const connected = (await listCredentials(db)).some((c) => c.provider === 'meta');
+      if (connected && current && current !== appId) {
+        throw new StoreError(
+          'conflict',
+          'Meta is connected through another app: disconnect first, then save the new app',
+        );
+      }
+      let checked: Awaited<ReturnType<typeof checkAppCredentials>>;
+      try {
+        checked = await checkAppCredentials(graph, { appId, appSecret });
+      } catch (error) {
+        throw refusal('the App ID and App secret could not be checked', error, [appSecret]);
+      }
+      if (!checked.ok) throw new StoreError('invalid', checked.reason);
+      try {
+        await store.set('META_APP_ID', appId);
+        await store.set('META_APP_SECRET', appSecret);
+      } catch (error) {
+        await store.delete('META_APP_ID').catch(() => false);
+        throw new StoreError(
+          'conflict',
+          `the keychain could not save the Meta app: ${redactValues(describeError(error), [appSecret])}`,
+        );
+      }
+      setup.metaAppSource = 'keychain';
+      const redirectUri = setup.redirectUri ?? setup.meta?.redirectUri ?? null;
+      if (redirectUri) {
+        setup.meta = { appId, appSecret, redirectUri };
+        savedAppId = null;
+      } else {
+        savedAppId = appId;
+      }
+      recomputeMissing();
+      log(`connections: Meta app ${appId} checked and saved in the keychain by ${by}`);
+      return { appName: checked.appName, connections: await view() };
+    },
+
+    async forgetMetaApp(by) {
+      const reason = cannotSaveReason();
+      const store = deps.secrets;
+      if (reason || !store || isUnavailable(store)) {
+        throw new StoreError('conflict', reason ?? 'no keychain to remove the Meta app from');
+      }
+      if ((await listCredentials(db)).some((c) => c.provider === 'meta')) {
+        throw new StoreError(
+          'conflict',
+          'disconnect Meta first (on every brand connected through it): the connection uses this app',
+        );
+      }
+      for (const name of META_APP_NAMES) await store.delete(name);
+      setup.meta = null;
+      setup.metaAppSource = null;
+      savedAppId = null;
+      recomputeMissing();
+      log(`connections: Meta app removed from the keychain by ${by}`);
+      return view();
+    },
+
+    async testConnection() {
+      const { cipher, meta } = requireApiSetup();
+      const credential = await getCredential(db, brandId, 'meta');
+      if (!credential) throw new StoreError('conflict', 'connect the Meta account first');
+      const checks: ConnectionCheck[] = [];
+      const secrets: (string | null)[] = [];
+      const fail = (error: unknown) => redactValues(describeError(error), secrets);
+      let opened: { token: string; userToken: string | null };
+      try {
+        opened = openCredential(credential, cipher);
+      } catch (error) {
+        throw new StoreError(
+          'conflict',
+          `the stored token cannot be read: ${describeError(error)}`,
+        );
+      }
+      secrets.push(opened.token, opened.userToken);
+
+      try {
+        const info = await debugToken(graph, meta, opened.token);
+        const missing = [
+          ...new Set([...REQUIRED_SCOPES.instagram, ...REQUIRED_SCOPES.facebook]),
+        ].filter((scope) => !info.scopes.includes(scope));
+        checks.push({
+          id: 'permissions',
+          label: 'Permissions',
+          ok: info.isValid && missing.length === 0,
+          detail: !info.isValid
+            ? `Meta says the token is not valid${info.error ? `: ${redactValues(info.error, secrets)}` : ''}. Reconnect.`
+            : missing.length > 0
+              ? `Missing: ${missing.join(', ')}. Reconnect and allow every permission the login asks for.`
+              : `Every permission publishing needs is granted (${[...REQUIRED_SCOPES.instagram, ...REQUIRED_SCOPES.facebook].filter((v, i, a) => a.indexOf(v) === i).join(', ')}).`,
+        });
+      } catch (error) {
+        checks.push({ id: 'permissions', label: 'Permissions', ok: false, detail: fail(error) });
+      }
+
+      try {
+        const page = await pageOfToken(graph, opened.token);
+        const same = page.pageId === credential.account.pageId;
+        checks.push({
+          id: 'page',
+          label: 'Facebook Page',
+          ok: same,
+          detail: same
+            ? `Reachable: ${page.pageName}.`
+            : 'The token now answers for another Page. Reconnect and pick the Page again.',
+        });
+      } catch (error) {
+        checks.push({ id: 'page', label: 'Facebook Page', ok: false, detail: fail(error) });
+      }
+
+      const igUserId = credential.account.igUserId;
+      if (!igUserId) {
+        checks.push({
+          id: 'instagram',
+          label: 'Instagram account',
+          ok: false,
+          detail:
+            'The Page has no linked Instagram professional account. Link one to the Page, then reconnect.',
+        });
+      } else if (opened.userToken) {
+        try {
+          const account = await readInstagramAccount(graph, igUserId, opened.userToken);
+          checks.push({
+            id: 'instagram',
+            label: 'Instagram account',
+            ok: account.id === igUserId,
+            detail: `Reachable: @${account.username ?? credential.account.igUsername ?? igUserId}.`,
+          });
+        } catch (error) {
+          checks.push({
+            id: 'instagram',
+            label: 'Instagram account',
+            ok: false,
+            detail: fail(error),
+          });
+        }
+        try {
+          const limit = await readPublishingLimit(graph, igUserId, opened.userToken);
+          const hours = limit.durationSeconds ? Math.round(limit.durationSeconds / 3600) : 24;
+          checks.push({
+            id: 'publishing_limit',
+            label: 'Daily posting limit',
+            ok: true,
+            detail:
+              limit.total !== null
+                ? `Meta allows this account ${limit.total} API posts every ${hours} hours; ${limit.used ?? 0} used so far.`
+                : 'Meta did not say how many API posts this account may publish.',
+          });
+        } catch (error) {
+          checks.push({
+            id: 'publishing_limit',
+            label: 'Daily posting limit',
+            ok: false,
+            detail: fail(error),
+          });
+        }
+      } else {
+        // A pasted Page token: the Page's own answer says which Instagram account it links.
+        checks.push({
+          id: 'instagram',
+          label: 'Instagram account',
+          ok: true,
+          detail: `Linked to the Page: @${credential.account.igUsername ?? igUserId} (read through the Page).`,
+        });
+      }
+
+      const songs = catalogAudioState(credential, now());
+      checks.push({
+        id: 'catalog_audio',
+        label: 'Instagram catalog songs',
+        ok: songs.available,
+        detail: songs.reason ?? 'Available for Reels.',
+      });
+      const result = {
+        ok: checks.every((c) => c.ok || c.id === 'catalog_audio'),
+        checks: checks.map((c) => ({ ...c, detail: redactValues(c.detail, secrets) })),
+        checkedAt: now().toISOString(),
+      };
+      log(`connections: connection test ${result.ok ? 'passed' : 'found problems'}`);
+      return result;
+    },
+
+    async searchSongs(query) {
+      const access = await songAccess();
+      try {
+        return await searchCatalogSongs(graph, { ...access, query });
+      } catch (error) {
+        throw refusal('the catalog songs could not be searched', error, [access.userToken]);
+      }
+    },
+
+    async readSong(audioId) {
+      const access = await songAccess();
+      try {
+        return await readCatalogSong(graph, { ...access, audioId });
+      } catch (error) {
+        if (error instanceof GraphError && !error.transient && error.kind === 'permanent') {
+          return null;
+        }
+        throw refusal('the catalog song could not be read', error, [access.userToken]);
+      }
     },
 
     async checkHealth() {
@@ -540,6 +952,20 @@ export function createConnections(deps: ConnectionsDeps): Connections {
           lastError: `health check failed: ${redactValues(describeError(error), [token])}`,
         });
       }
+      if (credential.userTokenCiphertext) {
+        const { userToken } = openCredential(credential, setup.cipher);
+        const userInfo = userToken
+          ? await debugToken(graph, setup.meta, userToken).catch(() => undefined)
+          : null;
+        // A user token Meta refuses (or that cannot be read) is useless: drop it. A failed
+        // check (undefined) changes nothing.
+        if (userInfo === null || (userInfo && !userInfo.isValid)) {
+          await dropUserToken(db, credential.id);
+          log(
+            'connections: WARNING the Facebook login for catalog songs is no longer valid; connect again to use them',
+          );
+        }
+      }
       const result = await view();
       for (const connection of result.connections) {
         if (connection.credential && connection.warnings.length > 0) {
@@ -573,11 +999,15 @@ export function createConnections(deps: ConnectionsDeps): Connections {
         };
       }
       try {
-        const token = setup.cipher.open(
-          { keyId: credential.keyId, ciphertext: credential.ciphertext },
-          credentialContext(brandId, 'meta'),
-        );
-        return { ok: true, credential, token, health };
+        const { token, userToken } = openCredential(credential, setup.cipher);
+        const songs = catalogAudioState(credential, now());
+        return {
+          ok: true,
+          credential,
+          token,
+          userToken: songs.available ? userToken : null,
+          health,
+        };
       } catch (error) {
         return { ok: false, reason: describeError(error) };
       }

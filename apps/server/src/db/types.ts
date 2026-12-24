@@ -349,6 +349,21 @@ export interface PlatformCredentialsTable {
   connected_by: string;
   connected_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Migration 0012: the login's long-lived user token, encrypted; for the Audio API only. */
+  user_token_ciphertext: string | null;
+  user_token_expires_at: Timestamp | null;
+}
+
+/** Migration 0012: the Instagram catalog song chosen for one version of a Reel. */
+export interface VersionSongsTable {
+  post_version_id: string;
+  audio_id: string;
+  title: string;
+  artist: string | null;
+  duration_ms: number | null;
+  chosen_by: string;
+  /** Set again when another song replaces it. */
+  chosen_at: Generated<Date>;
 }
 
 export interface PlatformConnectionsTable {
@@ -482,4 +497,5 @@ export interface Database {
   manual_reminders: ManualRemindersTable;
   approval_links: ApprovalLinksTable;
   external_schedules: ExternalSchedulesTable;
+  version_songs: VersionSongsTable;
 }

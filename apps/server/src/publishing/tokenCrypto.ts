@@ -101,3 +101,6 @@ export const credentialContext = (brandId: string, provider: string) =>
   `credential:${brandId}:${provider}`;
 export const sessionContext = (sessionId: string, field: 'verifier' | 'user_token') =>
   `oauth_session:${sessionId}:${field}`;
+/** Associated data of a credential's user token (the Audio API's), apart from its Page token. */
+export const userTokenContext = (brandId: string, provider: string) =>
+  `credential:${brandId}:${provider}:user_token`;

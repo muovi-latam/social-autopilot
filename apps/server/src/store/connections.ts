@@ -44,6 +44,9 @@ export interface CredentialRow {
   lastError: string | null;
   connectedBy: string;
   connectedAt: Date;
+  /** The login's long-lived user token, encrypted with `keyId` (migration 0012); null if none. */
+  userTokenCiphertext: string | null;
+  userTokenExpiresAt: Date | null;
 }
 
 const toCredential = (row: Selectable<PlatformCredentialsTable>): CredentialRow => ({
@@ -63,6 +66,8 @@ const toCredential = (row: Selectable<PlatformCredentialsTable>): CredentialRow 
   lastError: row.last_error,
   connectedBy: row.connected_by,
   connectedAt: row.connected_at,
+  userTokenCiphertext: row.user_token_ciphertext,
+  userTokenExpiresAt: row.user_token_expires_at,
 });
 
 /** Every platform with its mode and pause; a platform never set up is manual and not paused. */
@@ -215,6 +220,8 @@ export async function saveCredential(
     scopes: string[];
     expiresAt: Date | null;
     dataAccessExpiresAt: Date | null;
+    /** The login's user token, sealed with the same key; null for a pasted Page token. */
+    userToken?: { ciphertext: string; expiresAt: Date | null } | null;
     by: string;
   },
 ): Promise<CredentialRow> {
@@ -229,6 +236,8 @@ export async function saveCredential(
       status: 'valid' as const,
       expires_at: input.expiresAt,
       data_access_expires_at: input.dataAccessExpiresAt,
+      user_token_ciphertext: input.userToken?.ciphertext ?? null,
+      user_token_expires_at: input.userToken?.ciphertext ? input.userToken.expiresAt : null,
       last_checked_at: now,
       last_success_at: now,
       last_error: null,
@@ -255,14 +264,30 @@ export async function saveCredential(
   });
 }
 
-/** Re-encrypted ciphertext (key rotation); nothing else changes. */
+/**
+ * Re-encrypted ciphertext (key rotation); nothing else changes. The user token, when there is
+ * one, is re-encrypted in the same update: both always share one key.
+ */
 export async function replaceCiphertext(
   db: Db,
-  input: { id: string; fromKeyId: string; keyId: string; ciphertext: string },
+  input: {
+    id: string;
+    fromKeyId: string;
+    keyId: string;
+    ciphertext: string;
+    userTokenCiphertext?: string | null;
+  },
 ): Promise<boolean> {
   const result = await db
     .updateTable('platform_credentials')
-    .set({ token_key_id: input.keyId, token_ciphertext: input.ciphertext, updated_at: new Date() })
+    .set({
+      token_key_id: input.keyId,
+      token_ciphertext: input.ciphertext,
+      ...(input.userTokenCiphertext !== undefined
+        ? { user_token_ciphertext: input.userTokenCiphertext }
+        : {}),
+      updated_at: new Date(),
+    })
     .where('id', '=', input.id)
     .where('token_key_id', '=', input.fromKeyId)
     .executeTakeFirst();
@@ -298,6 +323,15 @@ export async function updateCredentialHealth(
       ...(facts.lastError !== undefined ? { last_error: facts.lastError } : {}),
       updated_at: now,
     })
+    .where('id', '=', id)
+    .execute();
+}
+
+/** The user token is no longer usable (Meta refused it): only the catalog songs need it. */
+export async function dropUserToken(db: Db, id: string): Promise<void> {
+  await db
+    .updateTable('platform_credentials')
+    .set({ user_token_ciphertext: null, user_token_expires_at: null, updated_at: new Date() })
     .where('id', '=', id)
     .execute();
 }

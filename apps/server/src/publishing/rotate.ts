@@ -2,7 +2,7 @@ import type { Kysely } from 'kysely';
 import type { Database } from '../db/types.js';
 import { listCredentials, replaceCiphertext } from '../store/index.js';
 import type { TokenCipher } from './tokenCrypto.js';
-import { credentialContext } from './tokenCrypto.js';
+import { credentialContext, userTokenContext } from './tokenCrypto.js';
 
 /**
  * Key rotation (issue #23): re-encrypts every stored token whose key is not the current one.
@@ -28,16 +28,27 @@ export async function rotateTokens(
       continue;
     }
     const context = credentialContext(credential.brandId, credential.provider);
+    const userContext = userTokenContext(credential.brandId, credential.provider);
     try {
       const sealed = cipher.seal(
         cipher.open({ keyId: credential.keyId, ciphertext: credential.ciphertext }, context),
         context,
       );
+      const user = credential.userTokenCiphertext
+        ? cipher.seal(
+            cipher.open(
+              { keyId: credential.keyId, ciphertext: credential.userTokenCiphertext },
+              userContext,
+            ),
+            userContext,
+          )
+        : null;
       const ok = await replaceCiphertext(db, {
         id: credential.id,
         fromKeyId: credential.keyId,
         keyId: sealed.keyId,
         ciphertext: sealed.ciphertext,
+        ...(user ? { userTokenCiphertext: user.ciphertext } : {}),
       });
       if (ok) rotated++;
       else failed.push(credential.id);

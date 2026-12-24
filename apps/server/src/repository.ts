@@ -12,6 +12,7 @@ import type { AppDeps } from './app.js';
 import type { BudgetPolicy } from './config.js';
 import type { Database } from './db/types.js';
 import { topicViolations } from './planner/proposals.js';
+import { createVersionSongs } from './publishing/versionSongs.js';
 import type { Runtime } from './runtime.js';
 import {
   StoreError,
@@ -103,6 +104,7 @@ export function createRepository(
       ? {
           publishing: {
             connections,
+            songs: createVersionSongs({ db, brandId: brand.id, connections }),
             secureCookie: options.secureCookie ?? false,
             webPath: options.webPath ?? '/',
             async listPublications(postId) {

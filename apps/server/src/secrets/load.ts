@@ -14,6 +14,8 @@ export const SERVER_SECRETS = [
   'TOKEN_ENCRYPTION_KEY',
   'TOKEN_ENCRYPTION_OLD_KEYS',
   'MEDIA_URL_SECRET',
+  // Not a secret, but the Connections page saves it next to its secret (issue #46).
+  'META_APP_ID',
   'META_APP_SECRET',
   'MANUAL_REMINDER_WEBHOOK_SECRET',
   'S3_ACCESS_KEY_ID',

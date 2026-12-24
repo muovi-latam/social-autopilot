@@ -255,3 +255,92 @@ export async function debugToken(
     error: data.error?.message ?? null,
   };
 }
+
+// --- The company's own app (issue #46, part B) -----------------------------------------------
+
+/**
+ * Checks an App ID and App secret together, from this server only: `debug_token` on the app's
+ * own token (`<app id>|<app secret>`), sent as both the token inspected and the caller. Meta
+ * documents passing "your app ID and app secret as the `access_token` parameter" in
+ * server-to-server calls only
+ * (https://developers.facebook.com/docs/facebook-login/guides/access-tokens), and `debug_token`
+ * answers with `is_valid`, `app_id` and `application`, the app's name
+ * (https://developers.facebook.com/docs/graph-api/reference/debug_token). A wrong secret is
+ * refused by Meta with an error; we turn either outcome into a plain sentence.
+ */
+export async function checkAppCredentials(
+  graph: GraphClient,
+  app: Pick<MetaApp, 'appId' | 'appSecret'>,
+): Promise<{ ok: true; appName: string | null } | { ok: false; reason: string }> {
+  const appToken = `${app.appId}|${app.appSecret}`;
+  let body: { data?: { app_id?: string; application?: string; is_valid?: boolean } };
+  try {
+    body = await graph.get('debug_token', { input_token: appToken }, appToken);
+  } catch (error) {
+    if (error instanceof GraphError && error.transient) throw error;
+    return {
+      ok: false,
+      reason:
+        'Meta did not accept this App ID and App secret together. Copy both again from your ' +
+        "app's settings in the Meta developer dashboard: the secret is shown only after you " +
+        'ask to see it, and a reset secret replaces the old one.',
+    };
+  }
+  const data = body.data ?? {};
+  if (data.is_valid !== true || data.app_id !== app.appId) {
+    return {
+      ok: false,
+      reason:
+        'Meta answered, but not for this App ID: check that the App ID and the App secret are ' +
+        'from the same app.',
+    };
+  }
+  return { ok: true, appName: typeof data.application === 'string' ? data.application : null };
+}
+
+/**
+ * The Instagram professional account, read with the Facebook user token: `GET /<IG_USER_ID>`
+ * with `fields`, "Facebook User access token, with `instagram_basic` and
+ * `pages_read_engagement`" for the Instagram API with Facebook Login
+ * (https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user).
+ */
+export async function readInstagramAccount(
+  graph: GraphClient,
+  igUserId: string,
+  userToken: string,
+): Promise<{ id: string; username: string | null }> {
+  const body = await graph.get<{ id?: string; username?: string }>(
+    igUserId,
+    { fields: 'id,username' },
+    userToken,
+  );
+  return { id: body.id ?? igUserId, username: body.username ?? null };
+}
+
+/**
+ * How many posts Meta lets this account publish through the API, and how many it did:
+ * `GET /<IG_USER_ID>/content_publishing_limit?fields=config,quota_usage` with the user's token;
+ * `config` holds `quota_total` and `quota_duration` (seconds)
+ * (https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit).
+ * Read-only: it is how the tool learns the account's real cap, since Meta's publishing page
+ * says both 100 and 50 posts a day.
+ */
+export async function readPublishingLimit(
+  graph: GraphClient,
+  igUserId: string,
+  userToken: string,
+): Promise<{ total: number | null; durationSeconds: number | null; used: number | null }> {
+  const body = await graph.get<{
+    data?: {
+      quota_usage?: number;
+      config?: { quota_total?: number; quota_duration?: number };
+    }[];
+  }>(`${igUserId}/content_publishing_limit`, { fields: 'config,quota_usage' }, userToken);
+  const row = body.data?.[0] ?? {};
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    total: num(row.config?.quota_total),
+    durationSeconds: num(row.config?.quota_duration),
+    used: num(row.quota_usage),
+  };
+}

@@ -38,6 +38,7 @@ export const describeWithDb = (name: string, fn: () => void) =>
 
 const TABLES = [
   'approval_links',
+  'version_songs',
   'manual_reminders',
   'external_schedules',
   'manual_posting_events',

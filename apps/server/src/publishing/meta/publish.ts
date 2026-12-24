@@ -2,6 +2,7 @@ import type { ConnectedAccount, PostFormat } from '@social-autopilot/core';
 import type { SignedMediaExt } from '../signedMedia.js';
 import type { GraphClient } from './graph.js';
 import { GRAPH_VIDEO_HOST, GraphError } from './graph.js';
+import { audioConfiguration } from './audio.js';
 
 /**
  * Publishing one post version to Instagram or a Facebook Page through the Graph API (issue #12).
@@ -76,6 +77,11 @@ export interface PublishInput {
   files: MediaFile[];
   account: ConnectedAccount;
   token: string;
+  /**
+   * An Instagram catalog song for a Reel (audio.ts): sent as `audio_configuration` on the
+   * Reel's container. `token` is then the Facebook user token, as the Audio API asks.
+   */
+  audio?: { audioId: string } | null;
   mediaUrl(fileId: string, ext: SignedMediaExt): string;
   progress: PublishProgress;
   /** Saves progress before the next step; must not fail silently. */
@@ -130,6 +136,9 @@ async function publishInstagram(graph: GraphClient, input: PublishInput): Promis
       `Instagram carousels take at most ${CAROUSEL_MAX_ITEMS} items; this one has ${input.files.length}`,
     );
   }
+  if (input.audio && (input.files.length !== 1 || input.files[0]?.kind !== 'video')) {
+    throw fail('a catalog song goes only on a Reel: one video');
+  }
   const state: InstagramProgress = { ...(input.progress.instagram ?? {}) };
   const save = async () => input.saveProgress({ ...input.progress, instagram: { ...state } });
 
@@ -163,6 +172,9 @@ async function publishInstagram(graph: GraphClient, input: PublishInput): Promis
                 video_url: input.mediaUrl(file.fileId, 'mp4'),
                 caption: input.caption,
                 share_to_feed: true,
+                ...(input.audio
+                  ? { audio_configuration: audioConfiguration(input.audio.audioId) }
+                  : {}),
               },
               input.token,
             )

@@ -18,6 +18,10 @@ import type {
   ApprovalResponse,
   ApproveBody,
   ConnectionsResponse,
+  CatalogSong,
+  ConnectionTestResponse,
+  SaveMetaAppResponse,
+  VersionSong,
   OauthSessionResponse,
   Publication,
   PublishMode,
@@ -66,6 +70,10 @@ import {
   approvalResponseSchema,
   blockedResponseSchema,
   connectionsResponseSchema,
+  catalogSongSearchResponseSchema,
+  connectionTestResponseSchema,
+  saveMetaAppResponseSchema,
+  versionSongResponseSchema,
   oauthSessionResponseSchema,
   oauthStartResponseSchema,
   publicationListResponseSchema,
@@ -408,6 +416,69 @@ export async function disconnectMeta(by: string): Promise<ConnectionsResponse> {
   return connectionsResponseSchema.parse(
     await request('/connections/meta', json('DELETE', { by })),
   );
+}
+
+// --- The company's own Meta app (issue #46, part B) ------------------------------------------
+// The App secret goes to this computer's server once and is never sent back.
+
+export async function saveMetaApp(
+  appId: string,
+  appSecret: string,
+  by: string,
+): Promise<SaveMetaAppResponse> {
+  return saveMetaAppResponseSchema.parse(
+    await request('/connections/meta/app', json('PUT', { appId, appSecret, by })),
+  );
+}
+
+export async function forgetMetaApp(by: string): Promise<ConnectionsResponse> {
+  return connectionsResponseSchema.parse(
+    await request('/connections/meta/app', json('DELETE', { by })),
+  );
+}
+
+export async function testMetaConnection(): Promise<ConnectionTestResponse> {
+  return connectionTestResponseSchema.parse(
+    await request('/connections/meta/test', json('POST', {})),
+  );
+}
+
+export async function searchCatalogSongs(
+  query: string,
+  signal?: AbortSignal,
+): Promise<CatalogSong[]> {
+  return catalogSongSearchResponseSchema.parse(
+    await request(`/connections/meta/songs?${new URLSearchParams({ q: query })}`, { signal }),
+  ).songs;
+}
+
+export async function fetchVersionSong(
+  postId: string,
+  versionId: string,
+  signal?: AbortSignal,
+): Promise<VersionSong | null> {
+  return versionSongResponseSchema.parse(
+    await request(`/posts/${postId}/versions/${versionId}/song`, { signal }),
+  ).song;
+}
+
+export async function setVersionSong(
+  postId: string,
+  versionId: string,
+  audioId: string,
+  by: string,
+): Promise<VersionSong | null> {
+  return versionSongResponseSchema.parse(
+    await request(`/posts/${postId}/versions/${versionId}/song`, json('PUT', { audioId, by })),
+  ).song;
+}
+
+export async function removeVersionSong(
+  postId: string,
+  versionId: string,
+  by: string,
+): Promise<void> {
+  await request(`/posts/${postId}/versions/${versionId}/song`, json('DELETE', { by }));
 }
 
 export async function retryPublish(postId: string, by: string): Promise<Publication[]> {

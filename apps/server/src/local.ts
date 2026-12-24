@@ -23,6 +23,10 @@ import type { SecretStore, UnavailableStore } from './secrets/store.js';
 /** The address the local app listens on: this computer only (the API has no auth yet). */
 export const LOCAL_HOST = '127.0.0.1';
 
+/** Where Facebook Login sends the person back on the local app (publishing/routes.ts). */
+export const localRedirectUri = (port: number) =>
+  `http://localhost:${port}/api/connections/meta/callback`;
+
 /** The built web app the local app serves. */
 export const WEB_DIST = join(REPO_ROOT, 'apps', 'web', 'dist');
 
@@ -73,9 +77,16 @@ export function localConfig(env: NodeJS.ProcessEnv): { config: Config; notes: st
     HOST: LOCAL_HOST,
     MEDIA_DIR: env.MEDIA_DIR || localMediaDir(dataDir),
   });
-  const config: Config = env.APP_URL
+  const withUrl: Config = env.APP_URL
     ? loaded
     : { ...loaded, APP_URL: `http://${LOCAL_HOST}:${loaded.PORT}` };
+  // Facebook Login comes back to this computer. Meta allows plain http only on "localhost"
+  // addresses, and only while the app is in development mode
+  // (https://developers.facebook.com/blog/post/2018/06/08/enforce-https-facebook-login/), so
+  // the name is localhost, not 127.0.0.1.
+  const config: Config = withUrl.META_REDIRECT_URI
+    ? withUrl
+    : { ...withUrl, META_REDIRECT_URI: localRedirectUri(withUrl.PORT) };
   return { config, notes };
 }
 
@@ -161,6 +172,7 @@ export async function startLocalApp(options: LocalAppOptions = {}): Promise<Loca
         log,
         warn,
         keychainKeys: loaded.fromKeychain,
+        ...(options.secrets ? { secrets: options.secrets } : {}),
         onBrandChange: () => {
           restart();
           return 'restarting';

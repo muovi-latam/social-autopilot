@@ -16,3 +16,4 @@ export * from './calendar.js';
 export * from './connections.js';
 export * from './publications.js';
 export * from './approvalLinks.js';
+export * from './versionSongs.js';

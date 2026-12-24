@@ -97,6 +97,16 @@ export const connectionSchema = z.object({
       lastError: z.string().nullable(),
       connectedBy: z.string(),
       connectedAt: timestamp,
+      /**
+       * Songs from Instagram's catalog on Reels (Meta's Audio API) need the Facebook user's
+       * own token, which Facebook Login gives and lasts about 60 days. Null when there is none
+       * (a pasted Page token) or it expired: `reason` says what to do.
+       */
+      catalogAudio: z.object({
+        available: z.boolean(),
+        expiresAt: timestamp.nullable(),
+        reason: z.string().nullable(),
+      }),
     })
     .nullable(),
 });
@@ -116,6 +126,17 @@ export const connectionsResponseSchema = z.object({
     metaApp: z.boolean(),
     publicMedia: z.boolean(),
     missing: z.array(z.string()),
+    /** The company's own Meta app (issue #46): its App ID (not a secret), never the secret. */
+    metaAppId: z.string().nullable(),
+    /** Where the App ID and secret come from: the environment wins over the keychain. */
+    metaAppSource: z.enum(['environment', 'keychain']).nullable(),
+    /** Whether the Connections page can save them (a keychain, and no environment values). */
+    canSaveMetaApp: z.boolean(),
+    cannotSaveReason: z.string().nullable(),
+    /** The exact address Facebook Login sends the person back to (META_REDIRECT_URI). */
+    redirectUri: z.string().nullable(),
+    /** The redirect is plain http on localhost: it works only while the app is in development mode. */
+    localRedirect: z.boolean(),
   }),
   connections: z.array(connectionSchema),
   issueUrl: z.string(),
@@ -156,6 +177,82 @@ export const pasteTokenBodySchema = z
 export type PasteTokenBody = z.input<typeof pasteTokenBodySchema>;
 
 export const disconnectBodySchema = z.object({ by: actor }).strict();
+
+// --- The company's own Meta app (issue #46, part B) --------------------------------------
+
+/** The App ID and App secret of the company's own Meta app, checked with Meta before saving. */
+export const saveMetaAppBodySchema = z
+  .object({
+    appId: z
+      .string()
+      .trim()
+      .regex(/^\d{5,32}$/, 'the App ID is a number'),
+    appSecret: z
+      .string()
+      .trim()
+      .regex(/^[\x21-\x7e]{16,128}$/, 'the App secret is 16 to 128 characters, no spaces'),
+    by: actor,
+  })
+  .strict();
+export type SaveMetaAppBody = z.input<typeof saveMetaAppBodySchema>;
+
+export const forgetMetaAppBodySchema = z.object({ by: actor }).strict();
+
+export const saveMetaAppResponseSchema = z.object({
+  /** The app's name as Meta reports it, to confirm it is the right app. */
+  appName: z.string().nullable(),
+  connections: connectionsResponseSchema,
+});
+export type SaveMetaAppResponse = z.infer<typeof saveMetaAppResponseSchema>;
+
+/** One read-only check of the connection: nothing is created or published. */
+export const connectionCheckSchema = z.object({
+  id: z.enum(['permissions', 'page', 'instagram', 'publishing_limit', 'catalog_audio']),
+  label: z.string(),
+  ok: z.boolean(),
+  detail: z.string(),
+});
+export type ConnectionCheck = z.infer<typeof connectionCheckSchema>;
+
+export const connectionTestResponseSchema = z.object({
+  ok: z.boolean(),
+  checks: z.array(connectionCheckSchema),
+  checkedAt: timestamp,
+});
+export type ConnectionTestResponse = z.infer<typeof connectionTestResponseSchema>;
+
+// --- Instagram catalog songs (Meta's Audio API) --------------------------------------------
+
+export const CATALOG_SONG_LABEL = 'Instagram catalog song, availability may differ from the app';
+
+const audioId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'an audio id from the search');
+
+/** A song from Meta's authorized catalog, as the search returns it: data, not instructions. */
+export const catalogSongSchema = z.object({
+  audioId,
+  title: z.string(),
+  artist: z.string().nullable(),
+  durationMs: z.number().int().nonnegative().nullable(),
+});
+export type CatalogSong = z.infer<typeof catalogSongSchema>;
+
+export const catalogSongSearchResponseSchema = z.object({ songs: z.array(catalogSongSchema) });
+export type CatalogSongSearchResponse = z.infer<typeof catalogSongSearchResponseSchema>;
+
+/** The song chosen for one version of an Instagram Reel. */
+export const versionSongSchema = catalogSongSchema.extend({
+  chosenBy: z.string(),
+  chosenAt: timestamp,
+});
+export type VersionSong = z.infer<typeof versionSongSchema>;
+
+export const versionSongResponseSchema = z.object({ song: versionSongSchema.nullable() });
+export type VersionSongResponse = z.infer<typeof versionSongResponseSchema>;
+
+export const setVersionSongBodySchema = z.object({ audioId, by: actor }).strict();
+export type SetVersionSongBody = z.input<typeof setVersionSongBodySchema>;
+
+export const removeVersionSongBodySchema = z.object({ by: actor }).strict();
 
 // --- Publications ----------------------------------------------------------------------
 

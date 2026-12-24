@@ -2,7 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../config.js';
 import type { CredentialRow } from '../../store/index.js';
-import { platformHealth } from '../connections.js';
+import { catalogAudioState, isLocalRedirect, platformHealth } from '../connections.js';
+import { audioConfiguration, toCatalogSong } from '../meta/audio.js';
+import { publishToMeta } from '../meta/publish.js';
 import { GraphError, classify, createGraphClient } from '../meta/graph.js';
 import { backoffMs } from '../publisher.js';
 import { REDACTED, redactSecrets, redactValues } from '../redact.js';
@@ -290,6 +292,8 @@ describe('connection health', () => {
     lastError: null,
     connectedBy: 'ana@example.com',
     connectedAt: now,
+    userTokenCiphertext: null,
+    userTokenExpiresAt: null,
     ...overrides,
   });
   const days = (n: number) => new Date(now.getTime() + n * 86_400_000);
@@ -341,5 +345,99 @@ describe('connection health', () => {
     expect(noIg.warnings.join()).toMatch(/no linked Instagram/);
     expect(platformHealth('x', credential(), now).health).toBe('not_connected');
     expect(platformHealth('instagram', null, now).health).toBe('not_connected');
+  });
+
+  it('catalog songs need the login’s user token, an Instagram account, and warn before it expires', () => {
+    expect(catalogAudioState(credential({ method: 'pasted_token' }), now)).toMatchObject({
+      available: false,
+      reason: expect.stringMatching(/need Facebook Login/),
+    });
+    expect(catalogAudioState(credential(), now).reason).toMatch(/Connect again with Facebook/);
+    const withUser = (expiry: Date | null, igUserId: string | null = '2') =>
+      catalogAudioState(
+        credential({
+          userTokenCiphertext: 'sealed',
+          userTokenExpiresAt: expiry,
+          account: { pageId: '1', pageName: 'Test Page', igUserId, igUsername: null },
+        }),
+        now,
+      );
+    expect(withUser(days(50))).toEqual({
+      available: true,
+      expiresAt: days(50).toISOString(),
+      reason: null,
+    });
+    expect(withUser(days(10)).reason).toMatch(/work until .*connect again before then/);
+    expect(withUser(days(-1))).toMatchObject({
+      available: false,
+      reason: expect.stringMatching(/expired/),
+    });
+    expect(withUser(days(50), null).available).toBe(false);
+  });
+});
+
+describe('own Meta app units', () => {
+  it('a local redirect is plain http on localhost, the only http address Meta allows', () => {
+    expect(isLocalRedirect('http://localhost:4318/api/connections/meta/callback')).toBe(true);
+    expect(isLocalRedirect('https://social.example.com/api/connections/meta/callback')).toBe(false);
+    expect(isLocalRedirect('not a url')).toBe(false);
+    expect(isLocalRedirect(null)).toBe(false);
+  });
+
+  it('keeps four plain fields of a song from the Audio API, and refuses odd ids', () => {
+    expect(
+      toCatalogSong({
+        audio_id: '587784541076604',
+        title: '  Morning Pipes ',
+        display_artist: 'The Test Band',
+        duration_in_ms: 153760.4,
+      }),
+    ).toEqual({
+      audioId: '587784541076604',
+      title: 'Morning Pipes',
+      artist: 'The Test Band',
+      durationMs: 153760,
+    });
+    expect(toCatalogSong({ audio_id: 587784541076604, title: 7 })).toEqual({
+      audioId: '587784541076604',
+      title: '587784541076604',
+      artist: null,
+      durationMs: null,
+    });
+    expect(toCatalogSong({ audio_id: '../me/accounts' })).toBeNull();
+    expect(toCatalogSong({})).toBeNull();
+    // The documented shape: {"audio_id": "…"}; the volumes are left at Meta's default.
+    expect(JSON.parse(audioConfiguration('587784541076604'))).toEqual({
+      audio_id: '587784541076604',
+    });
+  });
+
+  it('refuses a song on anything but a single-video Reel, before any call', async () => {
+    const calls: string[] = [];
+    const graph = createGraphClient({
+      version: 'v27.0',
+      fetch: (async (url: string) => {
+        calls.push(String(url));
+        return new Response('{}');
+      }) as unknown as typeof fetch,
+    });
+    const error = await publishToMeta(graph, {
+      platform: 'instagram',
+      format: 'image',
+      caption: 'hi',
+      title: null,
+      altTexts: [],
+      files: [{ fileId: 'f1', kind: 'image' }],
+      account: { pageId: '1', pageName: 'P', igUserId: '2', igUsername: null },
+      token: PAGE_TOKEN,
+      audio: { audioId: '587784541076604' },
+      mediaUrl: () => 'https://example.com/x.jpg',
+      progress: {},
+      saveProgress: async () => undefined,
+      sleep: async () => undefined,
+      now: () => new Date(),
+    }).catch((e: unknown) => e);
+    expect(String(error)).toMatch(/only on a Reel/);
+    expect(calls).toHaveLength(0);
   });
 });

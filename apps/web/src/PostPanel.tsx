@@ -22,6 +22,7 @@ import {
   schedulePost,
   unschedulePost,
 } from './api';
+import { CatalogSongPanel } from './CatalogSong';
 import { platformName } from './platformNames';
 import { PostingKitPanel } from './PostingKit';
 import { RenderPreview } from './RenderPreview';
@@ -317,6 +318,17 @@ export function PostPanel({
               ? () => act('schedule', () => unschedulePost(post.id))
               : undefined
           }
+        />
+      )}
+
+      {post.platform === 'instagram' && post.format === 'video' && (
+        <CatalogSongPanel
+          key={latest.id}
+          postId={post.id}
+          versionId={latest.id}
+          apiMode={post.publishMode === 'api'}
+          reviewer={reviewer}
+          disabled={post.status === 'published'}
         />
       )}
 

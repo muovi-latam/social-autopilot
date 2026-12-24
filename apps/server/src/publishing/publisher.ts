@@ -9,6 +9,7 @@ import {
   claimPublication,
   completePublication,
   currentRender,
+  dropUserToken,
   failPublication,
   getBrandPause,
   getConnection,
@@ -18,6 +19,7 @@ import {
   requeuePublication,
   savePublicationProgress,
 } from '../store/index.js';
+import { getVersionSong } from '../store/versionSongs.js';
 import type { Connections } from './connections.js';
 import type { GraphClient } from './meta/graph.js';
 import { GraphError } from './meta/graph.js';
@@ -153,7 +155,23 @@ export function createPublisher(deps: PublisherDeps): Publisher {
     const credential = await deps.connections.credentialFor(post.platform);
     if (!credential.ok) throw new Refused(credential.reason);
     if (!deps.media) throw new Held('PUBLIC_BASE_URL and MEDIA_URL_SECRET are not set');
-    return { post, latest, files, credential, media: deps.media, platform: post.platform };
+    // An Instagram catalog song chosen for this version goes out with it, or the post waits:
+    // a Reel posted without the song the person picked would not be the approved post.
+    const song = post.platform === 'instagram' ? await getVersionSong(db, latest.id) : null;
+    if (song && !credential.userToken) {
+      throw new Refused(
+        `the catalog song "${song.title}" needs the Facebook login, which is missing or expired: connect again, or remove the song`,
+      );
+    }
+    return {
+      post,
+      latest,
+      files,
+      credential,
+      song,
+      media: deps.media,
+      platform: post.platform,
+    };
   }
 
   function mediaFiles(post: PostDetail, versionId: string): MediaFile[] {
@@ -163,9 +181,12 @@ export function createPublisher(deps: PublisherDeps): Publisher {
 
   async function attempt(pub: Selectable<PublicationsTable>, result: SweepResult) {
     let token: string | null = null;
+    let usedUserToken = false;
     try {
       const ready = await preflight(pub);
-      token = ready.credential.token;
+      // With a catalog song the whole Reel is made with the user token, as the Audio API asks.
+      usedUserToken = ready.song !== null && ready.credential.userToken !== null;
+      token = usedUserToken ? ready.credential.userToken : ready.credential.token;
       const content = ready.latest.content;
       const outcome = await publishToMeta(deps.graph, {
         platform: ready.platform,
@@ -175,7 +196,8 @@ export function createPublisher(deps: PublisherDeps): Publisher {
         altTexts: (content.mediaPlan?.slots ?? []).map((s) => s.alt ?? null),
         files: ready.files,
         account: ready.credential.credential.account,
-        token: ready.credential.token,
+        token: token ?? ready.credential.token,
+        audio: ready.song ? { audioId: ready.song.audioId } : null,
         mediaUrl: (fileId, ext) =>
           signedMediaUrl(ready.media, { fileId, ext, postId: ready.post.id, now: now() }),
         progress: (pub.progress ?? {}) as PublishProgress,
@@ -218,7 +240,11 @@ export function createPublisher(deps: PublisherDeps): Publisher {
         !(error instanceof Refused) && (!(error instanceof GraphError) || error.transient);
       if (error instanceof GraphError && error.kind === 'token') {
         const credential = await deps.connections.credentialFor(pub.platform);
-        if (credential.ok) await deps.connections.markRevoked(credential.credential.id, message);
+        // A refused user token says nothing about the Page token: only catalog songs stop.
+        if (credential.ok && usedUserToken) await dropUserToken(db, credential.credential.id);
+        else if (credential.ok) {
+          await deps.connections.markRevoked(credential.credential.id, message);
+        }
       }
       if (transient && pub.attempts < deps.maxAttempts) {
         const next = new Date(now().getTime() + backoffMs(pub.attempts, deps.retryBaseSeconds));
